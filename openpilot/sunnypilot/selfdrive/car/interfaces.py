@@ -132,7 +132,6 @@ def initialize_params(params) -> list[dict[str, Any]]:
   # volkswagen
   keys.extend([
     "VolkswagenClusterSpeedLimit",
-    "VolkswagenClusterNoPassing",
     "SpeedLimitSignStyle",
     "SpeedLimitShowSchoolZone",
     "SpeedLimitShowWorkZone",
