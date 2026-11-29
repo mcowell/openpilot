@@ -20,7 +20,7 @@ class WorkZoneParams:
   min_prob: float = 0.7  # per check
   min_hits: int = 2  # checks >= min_prob within window
   window: float = 3.  # s
-  hold_distance: float = 2500.  # m after the last road work sign
+  hold_distance: float = 500.  # m after the last road work sign: TC-2 signs are many, actual work areas short (2500 m kept WORK on ~30% of city driving)
   # leaving the sign's road (as SignFilter does for the limit)
   road_change_distance: float = 100.  # m on another road name: map matching flickers at intersections
   road_grace_distance: float = 200.  # m; a sign read this soon before the name changes, with no turn since, is on the new road

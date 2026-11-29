@@ -134,6 +134,8 @@ def initialize_params(params) -> list[dict[str, Any]]:
     "VolkswagenClusterSpeedLimit",
     "VolkswagenClusterNoPassing",
     "SpeedLimitSignStyle",
+    "SpeedLimitShowSchoolZone",
+    "SpeedLimitShowWorkZone",
   ])
 
   return [{k: params.get(k, return_default=True)} for k in keys]

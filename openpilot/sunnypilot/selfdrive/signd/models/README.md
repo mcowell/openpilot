@@ -65,3 +65,8 @@ exact 44x44 inputs, eye-labelled), with the orange non-worker signs as hard nega
 orange sign crops >= 0.7 0/91 (v3/v4: 27/91), worker sign crops 306/319 (316/319). Replayed over all 68 drives: the
 three false work zones (lane ends, lane shift at night, pedestrian detour) are gone, 2 weak real zones are lost (a
 sign seen at a steep angle, a small dim sign at dusk), no speed limit changes.
+
+Work zone check v6 (2026-11-28): adds 423 signd crops from drives 61-64 (eye-labelled), with the red round lights and
+the orange arrow diamond that started false zones as hard negatives, and small shift/scale augmentation. Signd crops
+held out: worker 306/319 >= 0.7, other 0/91. Replayed over all 72 drives: both false zones (red light, arrow diamond)
+are gone, all real zones are kept, no speed limit changes.

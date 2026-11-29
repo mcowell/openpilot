@@ -33,6 +33,12 @@ class TestWorkZone:
     f = WorkZoneFilter()
     assert not drive(f, 0., 2., reads={0.5: 0.6, 1.: 0.65, 1.5: 0.69}).active
 
+  def test_default_hold_is_short(self):
+    f = WorkZoneFilter()
+    drive(f, 0., 1., reads=SIGN, road='Albert Street')
+    assert drive(f, 1., 30., v=15., road='Albert Street').active  # ~435 m
+    assert not drive(f, 30., 36., v=15., road='Albert Street').active  # past 500 m
+
   def test_ends_after_hold_distance_from_the_last_sign(self):
     f = WorkZoneFilter(WorkZoneParams(hold_distance=1000.))
     assert drive(f, 0., 1., reads={0.2: 0.9, 0.4: 0.9}).active
@@ -61,7 +67,7 @@ class TestWorkZone:
     assert not drive(f, 13., 16., v=5., road='').active
 
   def test_stays_on_along_the_road(self):
-    f = WorkZoneFilter()
+    f = WorkZoneFilter(WorkZoneParams(hold_distance=2500.))  # the road rules, not the hold distance
     drive(f, 0., 1., reads=SIGN, road='Greenbank Road')
     assert drive(f, 1., 3., v=8., yaw_deg=20., road='Greenbank Road').active  # a 40 deg bend
     assert drive(f, 3., 15., road='Greenbank Road').active
@@ -77,7 +83,7 @@ class TestWorkZone:
     assert not drive(f, 25., 30., road='Greenbank Road Ramp').active
 
   def test_sign_just_before_the_name_changes_belongs_to_the_new_road(self):
-    f = WorkZoneFilter()
+    f = WorkZoneFilter(WorkZoneParams(hold_distance=2500.))
     drive(f, 0., 1., v=10., reads=SIGN, road='Baseline Road')  # read just after turning, name not updated yet
     assert drive(f, 1., 20., v=10., road='Southwood Drive').active
     assert drive(f, 20., 60., v=10., road='Southwood Drive').active

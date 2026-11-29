@@ -16,6 +16,7 @@ from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
+from openpilot.sunnypilot.selfdrive.controls.lib.display_limit_hold import DisplayLimitHold
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 
 
@@ -26,6 +27,9 @@ class ControlsExt(ModelStateBase):
     self.params = params
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
+    self.display_limit_hold = DisplayLimitHold()
+    self.show_school_zone = True  # school / work zone plates on car displays (display toggles, read with the params)
+    self.show_work_zone = True
 
     cloudlog.info("controlsd_ext is waiting for CarParamsSP")
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
@@ -50,6 +54,8 @@ class ControlsExt(ModelStateBase):
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
+      self.show_school_zone = self.params.get_bool("SpeedLimitShowSchoolZone")
+      self.show_work_zone = self.params.get_bool("SpeedLimitShowWorkZone")
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
@@ -104,11 +110,14 @@ class ControlsExt(ModelStateBase):
     CC_SP.intelligentCruiseButtonManagement.sendButton = icbm_src.sendButton
     CC_SP.intelligentCruiseButtonManagement.vTarget = icbm_src.vTarget
 
-    # Resolved speed limit (posted value, no offset) for car displays, e.g. VW cluster traffic sign
+    # Resolved speed limit (posted value, no offset) for car displays, e.g. VW cluster traffic sign, held briefly
+    # through dropouts (see DisplayLimitHold)
     resolver = sm['longitudinalPlanSP'].speedLimit.resolver
-    CC_SP.speedLimitDisplay = float(resolver.speedLimit) if resolver.speedLimitValid else 0.
-    CC_SP.speedLimitSchoolZone = resolver.speedLimitValid and resolver.schoolZone
-    CC_SP.speedLimitWorkZone = resolver.workZone
+    limit, school = self.display_limit_hold.update(time.monotonic(), resolver.speedLimitValid, float(resolver.speedLimit),
+                                                   resolver.schoolZone, sm['carState'].vEgo)
+    CC_SP.speedLimitDisplay = limit
+    CC_SP.speedLimitSchoolZone = limit > 0. and school and self.show_school_zone
+    CC_SP.speedLimitWorkZone = resolver.workZone and self.show_work_zone
 
     return CC_SP
 

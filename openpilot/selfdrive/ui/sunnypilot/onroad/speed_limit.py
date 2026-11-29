@@ -125,7 +125,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     self.speed_limit_assist_state = AssistState.disabled
     self._camera_limit_shown: tuple[float, float] | None = None  # (limit, time) the camera's number went on the sign
     self.school_zone = False  # the shown limit is the camera's and it read a school zone pentagon on that sign
-    self.work_zone = False  # the camera saw a road work sign within the last ~2.5 km
+    self.work_zone = False  # the camera saw a road work sign within the last ~500 m
 
     self.speed_limit_ahead = 0.0
     self.speed_limit_ahead_dist = 0.0
@@ -228,9 +228,9 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
         self._draw_pre_active_arrow(sign_rect)
       else:
         self._draw_ahead_info(sign_rect)
-      if self.school_zone:
+      if self.school_zone and ui_state.speed_limit_show_school_zone:
         self._draw_school_plate(sign_rect, alpha)
-      if self.work_zone:
+      if self.work_zone and ui_state.speed_limit_show_work_zone:
         self._draw_work_zone(sign_rect, alpha)
       if ui_state.speed_limit_vision:
         self._draw_vision_status(sign_rect)

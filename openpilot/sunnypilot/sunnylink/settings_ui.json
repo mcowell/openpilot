@@ -972,6 +972,18 @@
                       "label": "Canada"
                     }
                   ]
+                },
+                {
+                  "key": "SpeedLimitShowSchoolZone",
+                  "widget": "toggle",
+                  "title": "Show School Zones",
+                  "description": "Show a SCHOOL plate under the speed limit sign, on the device and on the car's display, when the camera reads a school zone speed limit sign. The school zone limit is used either way."
+                },
+                {
+                  "key": "SpeedLimitShowWorkZone",
+                  "widget": "toggle",
+                  "title": "Show Work Zones",
+                  "description": "Show WORK, on the device and on the car's display, for 500 m after the camera sees a road work sign (person digging), or until you leave that road."
                 }
               ]
             }

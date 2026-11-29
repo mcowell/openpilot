@@ -14,7 +14,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode 
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import OffsetType as SpeedLimitOffsetType
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets import get_highlighted_description
-from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, option_item_sp, simple_button_item_sp, LineSeparatorSP
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, option_item_sp, simple_button_item_sp, toggle_item_sp, \
+  LineSeparatorSP
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.network import NavButton
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -101,6 +102,18 @@ class SpeedLimitSettingsLayout(Widget):
       button_width=380,
     )
 
+    self._show_school_zone = toggle_item_sp(
+      title=lambda: tr("Show School Zones"),
+      description=lambda: tr("SCHOOL plate under the sign, here and on the car, at school zone signs. The limit is used either way."),
+      param="SpeedLimitShowSchoolZone",
+    )
+
+    self._show_work_zone = toggle_item_sp(
+      title=lambda: tr("Show Work Zones"),
+      description=lambda: tr("WORK, here and on the car, for 500 m after a road work sign (person digging) or until you leave that road."),
+      param="SpeedLimitShowWorkZone",
+    )
+
     items = [
       self._speed_limit_mode,
       LineSeparatorSP(40),
@@ -110,6 +123,9 @@ class SpeedLimitSettingsLayout(Widget):
       self._speed_limit_value_offset,
       LineSeparatorSP(40),
       self._speed_limit_sign_style,
+      LineSeparatorSP(40),
+      self._show_school_zone,
+      self._show_work_zone,
     ]
     return items
 

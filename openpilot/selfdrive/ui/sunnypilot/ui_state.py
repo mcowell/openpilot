@@ -187,6 +187,8 @@ class UIStateSP:
     self.speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True)
     self.speed_limit_vision = self.params.get("SpeedLimitVision", return_default=True)
     self.speed_limit_sign_style = self.params.get("SpeedLimitSignStyle", return_default=True)
+    self.speed_limit_show_school_zone = self.params.get_bool("SpeedLimitShowSchoolZone")
+    self.speed_limit_show_work_zone = self.params.get_bool("SpeedLimitShowWorkZone")
     self.standstill_timer = self.params.get_bool("StandstillTimer")
     self.sunnylink_enabled = self.params.get_bool("SunnylinkEnabled")
     self.torque_bar = self.params.get_bool("TorqueBar")
