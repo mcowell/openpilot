@@ -225,6 +225,21 @@ class AEgoElement:
     return UiElement(value, "ACC.", self.unit, rl.WHITE)
 
 
+class DesiredAccelElement:
+  """The acceleration sunnypilot is asking the car for (carControl.actuators.accel, after the planner's limits): green
+  while it asks to speed up, red while it asks to slow down, '-' when it isn't controlling the speed"""
+  def __init__(self):
+    self.unit = "m/s^2"
+
+  def update(self, sm, is_metric: bool) -> UiElement:
+    cc = sm['carControl']
+    if not cc.longActive:
+      return UiElement("-", "REQ.", self.unit, rl.WHITE)
+    accel = cc.actuators.accel
+    color = rl.Color(0, 255, 0, 255) if accel > 0.05 else rl.Color(255, 80, 80, 255) if accel < -0.05 else rl.WHITE
+    return UiElement(f"{accel:+.1f}", "REQ.", self.unit, color)
+
+
 class LeadSpeedElement(LeadInfoElement):
   def __init__(self):
     self.unit = "km/h"
