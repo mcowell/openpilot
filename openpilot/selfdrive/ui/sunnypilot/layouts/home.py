@@ -6,6 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 import raylib_nb as rl
 from openpilot.selfdrive.ui.layouts.home import HomeLayout, HomeLayoutState, HEAD_BUTTON_FONT_SIZE, SPACING
+from openpilot.selfdrive.ui.sunnypilot.widgets.device_status import DeviceStatusWidget
+from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.multilang import tr, trn
@@ -16,6 +18,17 @@ BRAND_DESC_SPACING = 12
 
 
 class HomeLayoutSP(HomeLayout):
+  def __init__(self):
+    super().__init__()
+    self._device_status = DeviceStatusWidget()
+
+  def _render_right_column(self):
+    # car & device status in place of upstream's Firehose prompt; registration still shows until paired
+    if ui_state.prime_state.is_paired():
+      self._device_status.render(self.right_column_rect)
+    else:
+      super()._render_right_column()
+
   def _render_header(self):
     font = gui_app.font(FontWeight.MEDIUM)
 
