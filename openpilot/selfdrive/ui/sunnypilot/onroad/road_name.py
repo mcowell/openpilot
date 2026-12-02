@@ -9,19 +9,19 @@ import unicodedata
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import gui_app, FontWeight, font_fallback
+from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
 
-def displayable_text(text: str, font: rl.Font) -> str:
-  """Replace letters the loaded font has no glyph for (raylib would draw '?') with their unaccented base letter."""
-  missing = rl.get_glyph_index(font, ord('?'))
+def displayable_text(text: str, chars: set[str]) -> str:
+  """Replace letters the UI fonts weren't loaded with (raylib would draw '?') with their unaccented base letter.
+  chars: the characters the fonts were loaded with (gui_app.font_chars); raylib_nb doesn't expose a font's glyphs."""
   out = []
   for ch in text:
-    if ord(ch) > 126 and rl.get_glyph_index(font, ord(ch)) == missing:
+    if ord(ch) > 126 and ch not in chars:
       base = ''.join(c for c in unicodedata.normalize('NFKD', ch) if not unicodedata.combining(c))
-      ch = base if base and all(rl.get_glyph_index(font, ord(c)) != missing for c in base) else ch
+      ch = base if base and all(c in chars for c in base) else ch
     out.append(ch)
   return ''.join(out)
 
@@ -45,7 +45,7 @@ class RoadNameRenderer(Widget):
       lmd = sm["liveMapDataSP"]
       if lmd.roadName != self._raw_road_name:
         self._raw_road_name = lmd.roadName
-        self.road_name = displayable_text(lmd.roadName, font_fallback(self.font_demi))
+        self.road_name = displayable_text(lmd.roadName, gui_app.font_chars)
 
   def _render(self, rect: rl.Rectangle):
     if not self.road_name or not ui_state.road_name_toggle:

@@ -334,10 +334,10 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
 
   def _render_canada(self, rect, val, sub, color, has_limit, alpha=1.0):
     """Canadian (Ontario) regulatory sign: MAXIMUM / number / km/h on a black band"""
-    white = rl.color_alpha(Colors.WHITE, alpha)
-    black = rl.color_alpha(Colors.BLACK, alpha)
-    dark_grey = rl.color_alpha(Colors.DARK_GREY, alpha)
-    text_color = rl.color_alpha(color, alpha)
+    white = rl.fade(Colors.WHITE, alpha)
+    black = rl.fade(Colors.BLACK, alpha)
+    dark_grey = rl.fade(Colors.DARK_GREY, alpha)
+    text_color = rl.fade(color, alpha)
     mid_x = rect.x + rect.width / 2
 
     rl.draw_rectangle_rounded(rect, 0.2, 10, white)
@@ -366,7 +366,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     thick for CAMERA_HALO_NEW_TIME after the camera changes it, then thinner for as long as it's the camera's.
     Fades with the sign (alpha) while Speed Limit Assist pulses it, or the halo would flash on its own."""
     width = 22 if age < CAMERA_HALO_NEW_TIME else 12
-    color = rl.color_alpha(Colors.CAM_TRACKING, alpha)
+    color = rl.fade(Colors.CAM_TRACKING, alpha)
     if self._sign_shape() == SignShape.vienna:
       center = rl.Vector2(sign_rect.x + sign_rect.width / 2, sign_rect.y + sign_rect.height / 2)
       radius = (sign_rect.width + 18) / 2
@@ -379,8 +379,8 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     """School zone plate under the sign while the camera's limit is a school zone limit: the fluorescent yellow-green
     pentagon that is mounted above the speed limit sign (on screen the sign is at the top, so the plate goes below).
     Below the vision status badge; the map's AHEAD box, which also goes here, is never shown with a camera limit."""
-    fill = rl.color_alpha(Colors.SCHOOL, alpha)
-    black = rl.color_alpha(Colors.BLACK, alpha)
+    fill = rl.fade(Colors.SCHOOL, alpha)
+    black = rl.fade(Colors.BLACK, alpha)
     w, h = sign_rect.width * 0.86, 104
     x0, y0 = sign_rect.x + (sign_rect.width - w) / 2, sign_rect.y + sign_rect.height + 30
     shoulder = y0 + h * 0.36
@@ -391,9 +391,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       return top, left, right, bl, br
     for inset, color in ((0, black), (5, fill)):
       top, left, right, bl, br = pentagon(inset)
-      rl.draw_triangle(top, left, right, color)  # counter-clockwise for raylib
-      rl.draw_triangle(left, bl, br, color)
-      rl.draw_triangle(left, br, right, color)
+      rl.draw_triangle_fan([top, left, bl, br, right], 5, color)  # counter-clockwise for raylib
     self._draw_text_centered(self.font_bold, "SCHOOL", 34, rl.Vector2(x0 + w / 2, y0 + h * 0.68), black)
 
   def _ahead_shown(self) -> bool:
@@ -403,8 +401,8 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
   def _draw_work_zone(self, sign_rect, alpha: float = 1.0):
     """Work zone diamond ("WORK") under the sign (below the school plate or the map's AHEAD box when shown) while the camera has
     seen a road work sign recently: an orange temporary condition diamond, as the signs that started it"""
-    fill = rl.color_alpha(Colors.WORK_ZONE, alpha)
-    black = rl.color_alpha(Colors.BLACK, alpha)
+    fill = rl.fade(Colors.WORK_ZONE, alpha)
+    black = rl.fade(Colors.BLACK, alpha)
     side = 160  # corner to corner
     y0 = sign_rect.y + sign_rect.height + 30
     if self.school_zone:
@@ -415,8 +413,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     for half, color in ((side / 2, black), (side / 2 - 6, fill)):
       top, bottom = rl.Vector2(cx, cy - half), rl.Vector2(cx, cy + half)
       left, right = rl.Vector2(cx - half, cy), rl.Vector2(cx + half, cy)
-      rl.draw_triangle(top, left, right, color)  # counter-clockwise for raylib
-      rl.draw_triangle(left, bottom, right, color)
+      rl.draw_triangle_fan([top, left, bottom, right], 4, color)  # counter-clockwise for raylib
     self._draw_text_centered(self.font_bold, "WORK", 34, rl.Vector2(cx, cy), black)  # as the cluster's WORK plate
 
   def _draw_vision_status(self, sign_rect):
@@ -425,7 +422,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     the driving model dropped frames. The latest raw reading is shown to its right for a few seconds.
     Whether the number on the sign is the camera's is shown by _draw_camera_halo."""
     sm = ui_state.sm
-    alive = sm.recv_frame["liveVisionSpeedLimitSP"] >= ui_state.started_frame and \
+    alive = ui_state.received_since_started("liveVisionSpeedLimitSP") and \
       time.monotonic() - sm.recv_time["liveVisionSpeedLimitSP"] < VISION_STALE_TIME
     vsl = sm["liveVisionSpeedLimitSP"]
     if not alive:

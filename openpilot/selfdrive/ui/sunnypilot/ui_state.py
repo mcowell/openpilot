@@ -70,6 +70,8 @@ class UIStateSP:
     self.speed_limit_mode = None
     self.speed_limit_vision: int = 0
     self.speed_limit_sign_style: int = 0  # 0 auto (EU for km/h, US for mph), 1 Canadian MAXIMUM sign for km/h
+    self.speed_limit_show_school_zone: bool = True  # set from params on the first update
+    self.speed_limit_show_work_zone: bool = True
     self.standstill_timer: bool = False
     self.sunnylink_enabled: bool = False
     self.torque_bar: bool = False
