@@ -11,12 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from openpilot.common.params import Params
 from openpilot.common.realtime import drop_realtime
-from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
-from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.mici.widgets.button import GreyBigButton, BigPillButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
-from openpilot.selfdrive.ui.mici.widgets.qr import QR
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel
@@ -113,7 +109,6 @@ class AlertItem(Widget):
   # TODO: click should always go somewhere: home or specific settings pane
   """Individual alert item widget, a card sized to fit its text."""
   ALERT_WIDTH = 520
-  NOTIFICATION_HEIGHT = 240
   ALERT_PADDING = 28
   ICON_SIZE = 64
   ICON_MARGIN = 12
@@ -249,55 +244,12 @@ class AlertItem(Widget):
     rl.draw_texture_ex(self._icon, rl.Vector2(icon_x, icon_y), 0.0, 1.0, rl.WHITE)
 
 
-class NotificationItem(Widget):
-  def __init__(self, notification: dict):
-    super().__init__()
-    self.alert_data = AlertData(key="", text="", severity=notification.get("severity", 0), visible=True)
-    self.notification = notification
-    self.icon = gui_app.texture(notification["icon"], AlertItem.ICON_SIZE, AlertItem.ICON_SIZE)
-    self._image = gui_app.texture(notification["image"])
-    self._menu = notification["menu"]
-    if self._menu:
-      self.set_click_callback(self._show_menu)
-    self.set_rect(rl.Rectangle(0, 0, AlertItem.ALERT_WIDTH, AlertItem.NOTIFICATION_HEIGHT))
-
-  def _show_menu(self):
-    scroller = NavScroller()
-
-    def dismiss():
-      scroller.dismiss()
-      ui_state.notifications.dismiss(self.notification["id"])
-
-    for card in self._menu:
-      if "qr" in card:
-        scroller._scroller.add_widget(QR(card["qr"]))
-      elif "title" in card:
-        icon = gui_app.texture("icons_mici/setup/small_slider/slider_arrow.png", 64, 56, flip_x=True) if card.get("icon") == "arrow" else None
-        scroller._scroller.add_widget(GreyBigButton(card["title"], card["text"], icon))
-      elif card["button"] == "dismiss":
-        button = BigPillButton("dismiss")
-        button.set_click_callback(dismiss)
-        scroller._scroller.add_widget(button)
-      else:
-        cloudlog.warning(f"Unknown notification menu card: {card}")
-    gui_app.push_widget(scroller)
-
-  def _render(self, _):
-    draw_card(self._rect, self.is_pressed)
-    image_pos = rl.Vector2(self._rect.x + (self._rect.width - self._image.width) / 2, self._rect.y + (self._rect.height - self._image.height) / 2)
-    rl.draw_texture_ex(self._image, image_pos, 0.0, 1.0, rl.WHITE)
-    icon_pos = rl.Vector2(self._rect.x + self._rect.width - AlertItem.ALERT_PADDING - self.icon.width, self._rect.y + AlertItem.ALERT_PADDING)
-    rl.draw_texture_ex(self.icon, icon_pos, 0.0, 1.0, rl.WHITE)
-
-
 class MiciOffroadAlerts(NavScroller):
   def __init__(self):
     super().__init__(horizontal=False, spacing=12, pad=30)
     self.params = Params()
     self.sorted_alerts: list[AlertData] = []
     self.alert_items: list[AlertItem] = []
-    self._notifications: list[dict] = []
-    self._notification_items: list[NotificationItem] = []
 
     # Create empty state label
     self._empty_label = UnifiedLabel(tr("no alerts"), 65, FontWeight.DISPLAY, rl.WHITE,
@@ -316,10 +268,10 @@ class MiciOffroadAlerts(NavScroller):
     gui_app.add_nav_stack_tick(self._refresh_state)
 
   def active_alerts(self) -> int:
-    return sum(alert.visible for alert in self.sorted_alerts) + len(self._notification_items)
+    return sum(alert.visible for alert in self.sorted_alerts)
 
   def highest_severity_icon(self) -> rl.Texture | None:
-    item = max((item for item in self._notification_items + self.alert_items if item.alert_data.visible),
+    item = max((item for item in self.alert_items if item.alert_data.visible),
                key=lambda item: (item.alert_data.severity, bool(item.alert_data.icon)), default=None)
     return item.icon if item is not None else None
 
@@ -366,7 +318,7 @@ class MiciOffroadAlerts(NavScroller):
       time.sleep(REFRESH_INTERVAL)
 
   def _sort_items(self):
-    self._scroller.items.sort(key=lambda w: -w.alert_data.severity if isinstance(w, AlertItem | NotificationItem) else 0)
+    self._scroller.items.sort(key=lambda w: -w.alert_data.severity if isinstance(w, AlertItem) else 0)
 
   def _refresh(self, pending_params: dict) -> int:
     """Refresh alerts from params and return active count."""
@@ -418,21 +370,7 @@ class MiciOffroadAlerts(NavScroller):
 
     return active_count
 
-  def _refresh_notifications(self):
-    notifications = ui_state.notifications.active
-    if notifications == self._notifications:
-      return
-    self._notifications = notifications
-
-    for item in self._notification_items:
-      self._scroller.items.remove(item)
-    self._notification_items = [NotificationItem(n) for n in notifications]
-    self._scroller.add_widgets(self._notification_items)
-    self._sort_items()
-
   def _refresh_state(self):
-    self._refresh_notifications()
-
     # Refresh alerts when thread updates params
     pending_params = self._pending_params
     if pending_params is not None:
