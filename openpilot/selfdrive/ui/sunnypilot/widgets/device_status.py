@@ -8,6 +8,7 @@ Car & Device status panel for the offroad home screen's right column (in place o
 car battery, storage, offline maps, uploads and the last NAS sync. Everything is read on the device; no network.
 """
 import json
+from collections import deque
 import os
 import threading
 import time
@@ -44,6 +45,7 @@ LINE = rl.Color(70, 70, 70, 255)
 REFRESH_S = 1.0  # params, voltage, storage
 UPLOAD_SCAN_S = 60.0  # xattr scan of every log file
 MAPS_OLD_DAYS = 60
+BATTERY_AVG_S = 10  # the panda's reading moves +-40 mV second to second
 
 
 @dataclass
@@ -64,11 +66,11 @@ def ago(seconds: float) -> str:
   return f"{round(seconds / 86400)} days ago"
 
 
-def battery_row(voltage_mv: int | None) -> Row:
+def battery_row(voltage_mv: float | None) -> Row:
   """Car battery as the panda measures it. 11.8 V is where the device stops drawing from the car."""
   if not voltage_mv:
     return Row("Car battery", "--", "no panda data", NONE)
-  v = voltage_mv / 1000
+  v = round(voltage_mv / 1000, 1)  # judged on the number shown, so "12.0 V" never reads "low"
   if v >= 13.0:
     return Row("Car battery", f"{v:.1f} V", "charging", GOOD)
   if v >= 12.0:
@@ -158,6 +160,7 @@ class DeviceStatusWidget(Widget):
     self._rows: list[Row] = []
     self._last_refresh = 0.0
     self._upload_scan: tuple[int, int] | None = None
+    self._voltages: deque[int] = deque(maxlen=int(BATTERY_AVG_S / REFRESH_S))
     self._last_upload_scan = -UPLOAD_SCAN_S
     self._scan_thread: threading.Thread | None = None
     self._title_font = gui_app.font(FontWeight.MEDIUM)
@@ -183,7 +186,11 @@ class DeviceStatusWidget(Widget):
 
     wall = time.time()  # noqa: TID251 - the map date and NAS stamp are Unix timestamps
     sm = ui_state.sm
-    voltage = sm["pandaStates"][0].voltage if sm.valid["pandaStates"] and len(sm["pandaStates"]) else None
+    if sm.valid["pandaStates"] and len(sm["pandaStates"]) and sm["pandaStates"][0].voltage:
+      self._voltages.append(sm["pandaStates"][0].voltage)
+    else:
+      self._voltages.clear()
+    voltage = sum(self._voltages) / len(self._voltages) if self._voltages else None
     p = self._params
     self._rows = [
       battery_row(voltage),

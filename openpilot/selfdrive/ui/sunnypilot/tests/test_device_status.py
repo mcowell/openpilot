@@ -29,6 +29,12 @@ class TestDeviceStatusRows(OpenpilotTestCase):
     self.assertEqual(battery_row(11900).level, WARN)
     self.assertEqual(battery_row(11700).level, BAD)
 
+  def test_battery_word_matches_the_number_shown(self):
+    row = battery_row(11960)  # shows 12.0 V: must not say "low"
+    self.assertEqual((row.value, row.sub, row.level), ("12.0 V", "good", GOOD))
+    self.assertEqual(battery_row(11940).value, "11.9 V")
+    self.assertEqual(battery_row(11940).level, WARN)
+
   def test_storage_follows_the_deleter(self):
     self.assertEqual(storage_row(40 * GB, 45.).level, GOOD)
     row = storage_row(int(8.9 * GB), 10.1)  # the device today: just above the 10% line
