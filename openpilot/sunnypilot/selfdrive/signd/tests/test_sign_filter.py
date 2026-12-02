@@ -183,8 +183,9 @@ class TestSignFilter(OpenpilotTestCase):
     assert f.state.speed_limit == 40
 
   def test_bend_on_same_road_keeps_limit(self):
-    # a corner on Greenview Avenue, 2026-11-08
-    f = SignFilter()
+    # a corner on Greenview Avenue, 2026-11-08. Road logic only: approaching()'s boxes don't place the sign where a
+    # real one would stand on the bend, so the sign check is off
+    f = SignFilter(FilterParams(check_at_sign=False))
     run(f, approaching(40, 3), road='Greenview Avenue')
     drive(f, 5., 1., v_ego=8., yaw_rate=math.radians(25.), road='Greenview Avenue')
     assert f.state.speed_limit == 40
@@ -359,7 +360,7 @@ class TestOffRoadAndMapAgree(OpenpilotTestCase):
     assert f.state.speed_limit == 60
 
   def test_short_dropout_while_turning_keeps_limit(self):
-    f = SignFilter()
+    f = SignFilter(FilterParams(check_at_sign=False))  # road logic only (see test_bend_on_same_road_keeps_limit)
     run(f, approaching(60, 3), road='Greenbank Road')
     t = drive(f, 1., 1., v_ego=5., yaw_rate=-math.radians(45), road='')  # 5 m without a name
     t = drive(f, 1., t, v_ego=5., yaw_rate=-math.radians(45), road='Greenbank Road')
@@ -379,3 +380,64 @@ class TestOffRoadAndMapAgree(OpenpilotTestCase):
     f = SignFilter()
     t, dets = approaching(40, 1)[0]
     assert f.update(t, dets, 20., 0., 'Southwood Drive').speed_limit == 0
+
+
+def sign_at(value, fwd, left, confidence=0.9):
+  """A detection of a MAXIMUM sign standing fwd m ahead and left m to the left of the camera (Detection.position()'s
+  inverse)"""
+  from openpilot.sunnypilot.selfdrive.signd.sign_filter import PANEL_H, PANEL_W, ROAD_FOCAL_X, ROAD_FOCAL_Y
+  z = math.hypot(fwd, left)
+  w, h = ROAD_FOCAL_X * PANEL_W / z, ROAD_FOCAL_Y * PANEL_H / z
+  return Detection(value, confidence, (0.5 + ROAD_FOCAL_X * -left / fwd - w / 2, 0.35, w, h))
+
+
+def pass_sign(f, value, start_t, left, v=15., yaw_rate=0., road='Robertson Road', start_fwd=60.):
+  """Read a sign start_fwd ahead and left m to the side three times (0.5 s apart) while driving straight at v, then
+  drive on for 8 s (past the sign) with yaw_rate; returns the time at the end"""
+  t = start_t
+  for k in range(3):
+    f.update(t, [sign_at(value, start_fwd - v * 0.5 * k, left)], v, 0., road)
+    for _ in range(9):
+      t += 0.05
+      f.update(t, [], v, 0., road)
+    t += 0.05
+  return drive(f, 8., t, v_ego=v, yaw_rate=yaw_rate, road=road)
+
+
+class TestCheckAtSign:
+  def setup_method(self):
+    self.f = SignFilter()
+    self.t = pass_sign(self.f, 60, 0., left=-4.)
+    assert self.f.state.speed_limit == 60
+
+  def test_position_round_trip(self):
+    fwd, left = sign_at(40, 60., -13.).position()
+    assert abs(fwd - 60.) < 0.01 and abs(left + 13.) < 0.01
+
+  def test_sign_beside_the_road_is_kept(self):
+    pass_sign(self.f, 40, self.t, left=-6.)
+    assert self.f.state.speed_limit == 40
+
+  def test_side_street_sign_is_undone_when_passed(self):
+    t = self.t
+    self.f.update(t, [sign_at(40, 60., -15.)], 15., 0., 'Robertson Road')
+    self.f.update(t + 0.5, [sign_at(40, 52.5, -15.)], 15., 0., 'Robertson Road')
+    assert self.f.state.speed_limit == 40  # shown at once, as before
+    drive(self.f, 8., t + 0.5, v_ego=15., road='Robertson Road')
+    assert self.f.state.speed_limit == 60
+
+  def test_sign_turned_away_from_is_undone(self):
+    # read 70 m ahead beside the road, but the car turns left (90 deg over 4 s) before reaching it
+    f, t = self.f, self.t
+    f.update(t, [sign_at(40, 70., -5.)], 15., 0., 'Robertson Road')
+    f.update(t + 0.5, [sign_at(40, 62.5, -5.)], 15., 0., 'Robertson Road')
+    assert f.state.speed_limit == 40
+    drive(f, 4., t + 0.5, v_ego=15., yaw_rate=math.radians(22.5), road='Robertson Road')
+    drive(f, 6., t + 4.5, v_ego=15., road='Robertson Road')
+    assert f.state.speed_limit == 60
+
+  def test_can_be_turned_off(self):
+    f = SignFilter(FilterParams(check_at_sign=False))
+    t = pass_sign(f, 60, 0., left=-4.)
+    pass_sign(f, 40, t, left=-15.)
+    assert f.state.speed_limit == 40

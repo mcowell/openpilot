@@ -34,8 +34,22 @@ class Detection:
   def clipped_h(self) -> bool:
     return self.box[0] <= EDGE or self.box[0] + self.box[2] >= 1. - EDGE
 
+  def position(self) -> tuple[float, float] | None:
+    """Rough sign position from the box, (forward, left) in m from the road camera: pinhole model with the sign's
+    panel size (from its height, or its width when the frame edge cuts the height). None when both are cut."""
+    x, y, w, h = self.box
+    if self.clipped_v and self.clipped_h:
+      return None
+    z = ROAD_FOCAL_X * PANEL_W / max(w, 1e-6) if self.clipped_v else ROAD_FOCAL_Y * PANEL_H / max(h, 1e-6)
+    bearing = math.atan((x + w / 2 - 0.5) / ROAD_FOCAL_X)  # + right
+    return z * math.cos(bearing), -z * math.sin(bearing)
+
 
 EDGE = 0.005  # normalized; a box this close to the frame edge is cut off by it
+# road camera focal length over frame width / height (comma 3X: 2648 px, 1928 x 1208), and the size of an Ontario
+# MAXIMUM sign panel (600 x 750 mm; larger on fast roads, which only puts the sign a bit closer than it is)
+ROAD_FOCAL_X, ROAD_FOCAL_Y = 2648. / 1928., 2648. / 1208.
+PANEL_W, PANEL_H = 0.6, 0.75
 METRIC_STEP = 10  # km/h limits are posted in steps of 10 (Canada); a 15 or 45 is a misread (often a county road marker)
 ROAD_NUMBER_RE = re.compile(r'\b(\d{1,3})\b')
 
@@ -72,6 +86,11 @@ class FilterParams:
   # a sign that agrees with the map needs only this many reads: at signd's rate, a sign passed at speed or just after a
   # turn is often read once. Accepting it can't show anything the map doesn't already say.
   min_hits_map_agree: int = 1
+  # check a newly accepted limit again where its sign stands: if the car passes the sign further than max_pass_offset
+  # to the side (a sign on a side street, or at a corner the car turned away from), the sign wasn't this road's and the
+  # previous limit comes back. The sign's position is a rough estimate from its box (Detection.position()).
+  check_at_sign: bool = True
+  max_pass_offset: float = 12.  # m, sign's distance to the side of the car when the car comes level with it
   min_area_growth: float = 1.0  # last/first box size (growth()); >= 1 means the sign is being approached, not left behind
   # a limit holds until the road ends: the road name, when the map knows it, says when that is. Signs can be 8+ km apart.
   max_hold_distance_on_road: float = 20000.  # m, forget the limit after this far on one road without a new sign
@@ -121,6 +140,8 @@ class SignFilter:
     self._new_road_dist = 0.  # m driven on it
     self._off_road_dist = 0.  # m driven with no road name since the held road
     self._map_limit = 0  # map speed limit in sign units, 0 if unknown
+    self._pose = (0., 0., 0.)  # dead-reckoned car position (x, y, heading), for check_at_sign
+    self._check: dict | None = None  # accepted sign to check when the car reaches it (check_at_sign)
     self.state = SignFilterState()
 
   def reset(self) -> None:
@@ -129,6 +150,7 @@ class SignFilter:
     self._yaw.clear()
     self._road = self._new_road = ''
     self._new_road_dist = self._off_road_dist = 0.
+    self._check = None
     self.state = SignFilterState()
 
   def update(self, t: float, detections: list[Detection], v_ego: float | None = None, yaw_rate: float = 0.,
@@ -141,6 +163,9 @@ class SignFilter:
     self._last_t = t
 
     self._update_hold(t, dt, v_ego or 0., yaw_rate, road)
+    x, y, hd = self._pose
+    step = max(0., v_ego or 0.) * dt
+    self._pose = (x + step * math.cos(hd), y + step * math.sin(hd), hd + yaw_rate * dt)
 
     p = self.params
     # no standstill rule: signs are often read while stopped beside them at an intersection. What else is in view at a
@@ -166,8 +191,17 @@ class SignFilter:
     # only on a new reading: re-accepting from readings already counted (e.g. when the map limit changes and one old
     # reading suddenly agrees with it) would restart the turn and road tracking for a sign that may be behind the car
     candidate = self._candidate() if new_hit else None
+    if p.check_at_sign:
+      if candidate is None and new_hit and self._check is not None:  # a closer reading of the sign places it better
+        for det in detections:
+          if det.value == self._check['value'] and det.confidence >= p.min_confidence:
+            self._place_check(det)
+      self._check_sign()
     if candidate is not None:
-      value, confidence = candidate
+      value, confidence = candidate[:2]
+      if p.check_at_sign:
+        self._check = {'value': value, 'prev': (self.state, self._road), 'start': self._pose, 'sign': None}
+        self._place_check(candidate[2])
       self._hits.clear()
       self._yaw.clear()
       self._road, self._new_road, self._new_road_dist = self._current_road, '', 0.
@@ -236,12 +270,44 @@ class SignFilter:
     if dist > p.max_hold_distance_on_road:
       self.reset()
 
-  def _candidate(self) -> tuple[int, float] | None:
+  def _place_check(self, det: Detection) -> None:
+    pos = det.position()
+    if pos is None or self._check is None:
+      return
+    x, y, hd = self._pose
+    fwd, left = pos
+    self._check['sign'] = (x + fwd * math.cos(hd) - left * math.sin(hd), y + fwd * math.sin(hd) + left * math.cos(hd))
+    self._check['dist'] = math.hypot(fwd, left)
+
+  def _check_sign(self) -> None:
+    """Once the car is level with the accepted sign: restore the previous limit if the sign stood too far to the side"""
+    chk = self._check
+    if chk is None:
+      return
+    if chk['sign'] is None or chk['value'] != self.state.speed_limit:  # no position, or replaced/reset since
+      self._check = None
+      return
+    x, y, hd = self._pose
+    dx, dy = chk['sign'][0] - x, chk['sign'][1] - y
+    fwd = dx * math.cos(hd) + dy * math.sin(hd)
+    travelled = math.hypot(x - chk['start'][0], y - chk['start'][1])
+    if fwd > 0. and travelled < 2 * chk['dist'] + 50.:
+      return
+    self._check = None
+    side = abs(-dx * math.sin(hd) + dy * math.cos(hd))
+    if fwd <= 0. and side > self.params.max_pass_offset:
+      prev, prev_road = chk['prev']
+      prev.time_since_accept += self.state.time_since_accept
+      prev.distance_since_accept += self.state.distance_since_accept
+      self.state, self._road = prev, prev_road
+      self._new_road, self._new_road_dist, self._off_road_dist = '', 0., 0.
+
+  def _candidate(self) -> tuple[int, float, Detection] | None:
     by_value: dict[int, list[Detection]] = {}
     for _, det in self._hits:
       by_value.setdefault(det.value, []).append(det)
 
-    best: tuple[int, float] | None = None
+    best: tuple[int, float, Detection] | None = None
     for value, dets in by_value.items():
       if value and self._map_limit:
         need = self.params.min_hits_map_agree if value == self._map_limit else self.params.min_hits_map_disagree
@@ -253,5 +319,5 @@ class SignFilter:
         continue
       confidence = sum(d.confidence for d in dets) / len(dets)
       if best is None or confidence > best[1]:
-        best = (value, confidence)
+        best = (value, confidence, dets[-1])
     return best
