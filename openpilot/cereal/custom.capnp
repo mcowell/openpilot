@@ -489,23 +489,16 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   }
 }
 
-struct LiveVisionSpeedLimitSP @0xcb9fd56c7057593a {
-  speedLimitValid @0 :Bool;
-  speedLimit @1 :Float32;  # m/s
-  speedLimitSign @2 :UInt8;  # value printed on the sign, in km/h or mph per isMetric
-  isMetric @3 :Bool;
-  confidence @4 :Float32;
-  timeSinceSign @5 :Float32;  # s since the limit was last confirmed by a sign
-  distanceSinceSign @6 :Float32;  # m
-  frameId @7 :UInt32;
-  modelExecutionTime @8 :Float32;
-  # debug status, for the onroad camera icon
-  guardLevel @9 :UInt8;  # 0 normal, 1 reduced, 2 paused (signd/guard.py GuardLevel)
-  tracking @10 :Bool;  # a sign is being followed and read
-  lastReadSign @11 :UInt8;  # latest single reading, before filtering (0 = end of zone)
-  timeSinceRead @12 :Float32;  # s since that reading, -1 if none yet
-  schoolZone @13 :Bool;  # the held limit is a school zone limit (school zone pentagon read on the sign)
-  workZone @14 :Bool;  # a road work sign was seen within the last ~500 m (Ontario posts no end of work zone sign)
+struct GpsLocationSP @0xcb9fd56c7057593a {
+  latitude @0 :Float64;
+  longitude @1 :Float64;
+  speed @2 :Float32;
+  bearingDeg @3 :Float32;
+  horizontalAccuracy @4 :Float32;  # m
+  bearingAccuracyDeg @5 :Float32;
+  hasFix @6 :Bool;
+  gpsOK @7 :Bool;  # a raw fix arrived in the last 2 s
+  fused @8 :Bool;  # false while passing the raw fix through
 }
 
 struct CustomReserved11 @0xc2243c65e0340384 {
@@ -532,5 +525,23 @@ struct CustomReserved17 @0xa30662f84033036c {
 struct CustomReserved18 @0xc86a3d38d13eb3ef {
 }
 
-struct CustomReserved19 @0xa4f1eb3323f5f582 {
+# signd (camera speed limit). Moved from reserved slot 10 (@0xcb9fd56c7057593a, now upstream's GpsLocationSP) to the
+# last reserved slot on the 2026-12 upstream merge; logs from before then carry it as gpsLocationSP @136.
+struct LiveVisionSpeedLimitSP @0xa4f1eb3323f5f582 {
+  speedLimitValid @0 :Bool;
+  speedLimit @1 :Float32;  # m/s
+  speedLimitSign @2 :UInt8;  # value printed on the sign, in km/h or mph per isMetric
+  isMetric @3 :Bool;
+  confidence @4 :Float32;
+  timeSinceSign @5 :Float32;  # s since the limit was last confirmed by a sign
+  distanceSinceSign @6 :Float32;  # m
+  frameId @7 :UInt32;
+  modelExecutionTime @8 :Float32;
+  # debug status, for the onroad camera icon
+  guardLevel @9 :UInt8;  # 0 normal, 1 reduced, 2 paused (signd/guard.py GuardLevel)
+  tracking @10 :Bool;  # a sign is being followed and read
+  lastReadSign @11 :UInt8;  # latest single reading, before filtering (0 = end of zone)
+  timeSinceRead @12 :Float32;  # s since that reading, -1 if none yet
+  schoolZone @13 :Bool;  # the held limit is a school zone limit (school zone pentagon read on the sign)
+  workZone @14 :Bool;  # a road work sign was seen within the last ~500 m (Ontario posts no end of work zone sign)
 }

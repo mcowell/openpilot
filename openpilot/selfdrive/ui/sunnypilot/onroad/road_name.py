@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import unicodedata
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, font_fallback
@@ -36,7 +36,7 @@ class RoadNameRenderer(Widget):
 
   def update(self):
     sm = ui_state.sm
-    if sm.recv_frame["carState"] < ui_state.started_frame:
+    if not ui_state.received_since_started("carState"):
       return
 
     self.is_metric = ui_state.is_metric

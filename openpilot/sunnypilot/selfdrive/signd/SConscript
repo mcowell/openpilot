@@ -23,15 +23,17 @@ tinygrad_files = ["#"+x for x in glob.glob(env.Dir("#tinygrad_repo").relpath + "
 if arch == 'comma_arm64':
   tg_flags = 'DEV=QCOM IMAGE=1 FLOAT16=1 NOLOCALS=1 JIT_BATCH_SIZE=0 OPENPILOT_HACKS=1'
 else:
-  tg_flags = 'DEV=METAL JIT=2' if arch == 'Darwin' else 'DEV=CPU:LLVM'
+  # as modeld: Apple's clang for the CPU helper runtime, no libLLVM needed
+  tg_flags = 'DEV=METAL HCQ_RUNTIME_DEV=CPU:CLANG JIT=2' if arch == 'Darwin' else 'DEV=CPU:LLVM'
 mac_brew_string = f'HOME={os.path.expanduser("~")}' if arch == 'Darwin' else ''
 compiler = Dir('#tinygrad_repo/examples/openpilot').abspath
+taskset = 'taskset -c 0-7 ' if arch == 'comma_arm64' else ''  # as modeld: build on all cores
 
 for name in ('sign_detector', 'sign_detector_local', 'sign_classifier', 'school_classifier', 'worker_classifier'):
   onnx = File(f'models/{name}.onnx')
   if not os.path.isfile(onnx.abspath):
     continue  # models are optional; signd doesn't run without them
   pkl = File(f'models/{name}_tinygrad.pkl').abspath
-  cmd = (f'{tg_flags} {mac_brew_string} python3 "{compiler}/compile_onnx.py" '
+  cmd = (f'{tg_flags} {mac_brew_string} {taskset}python3 "{compiler}/compile_onnx.py" '
          f'"{onnx.abspath}" "{pkl}" --out-of-band --benchmark-runs 1')
   lenv.Command(pkl, tinygrad_files + [onnx, Value(cmd)], Action(cmd, "  [ONNX] $TARGET"))
