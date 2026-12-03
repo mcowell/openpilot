@@ -70,3 +70,9 @@ Work zone check v6 (2026-11-28): adds 423 signd crops from drives 61-64 (eye-lab
 the orange arrow diamond that started false zones as hard negatives, and small shift/scale augmentation. Signd crops
 held out: worker 306/319 >= 0.7, other 0/91. Replayed over all 72 drives: both false zones (red light, arrow diamond)
 are gone, all real zones are kept, no speed limit changes.
+
+Work zone check v7 (2026-12-03): adds 440 signd crops from drives 65-6b (eye-labelled), with daylight orange and
+yellow lane-shift diamonds and a diagonal-arrow diamond as hard negatives. Held-out drives: worker crops 363/385
+>= 0.7, other 3/8853. Replayed over all 79 drives: both false zones (lane shifts on Richmond Rd and the 417) are gone,
+all real zones are kept. One borderline speed sign (backlit 40, reads 0.53-0.73 vs the 0.6 threshold) is lost because
+the reader's frame schedule shifted; same reads with v6 and v7 when replayed on its own.
