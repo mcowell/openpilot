@@ -8,8 +8,9 @@ Cat of the day for the offroad home screen's left column (in place of upstream's
 
 The device keeps a pool of POOL_SIZE random cat pictures from thecatapi.com. Each day it shows the one shown least
 recently, so the daily change needs no network (the device is usually off when parked and boots straight into a
-drive). Cats older than REFRESH_DAYS are replaced in the background whenever the device is on and parked; the old ones
-are only deleted once enough new ones arrived, so offline it keeps rotating what it has. The only requests are a GET to
+drive). Cats older than REFRESH_DAYS are replaced in the background whenever the device is on, parked and on Wi-Fi
+(not over cellular: parked away from home it just keeps what it has); the old ones are only deleted once enough new
+ones arrived, so offline it keeps rotating the old set. The only requests are a GET to
 the cat API and one to its image host; nothing about the device or the car is sent.
 """
 import hashlib
@@ -21,6 +22,7 @@ import time
 import raylib_nb as rl
 import requests
 
+from openpilot.cereal import log
 from openpilot.common.hardware import PC
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.realtime import drop_realtime
@@ -56,6 +58,13 @@ PAD = 20
 def day_number(unix_time: float) -> int:
   """Days since 1970, each starting at DAY_START_UTC_H"""
   return int((unix_time - DAY_START_UTC_H * 3600) // 86400)
+
+
+def on_wifi() -> bool:
+  try:
+    return ui_state.sm["deviceState"].networkType == log.DeviceState.NetworkType.wifi
+  except Exception:  # no deviceState yet
+    return False
 
 
 def png_size(data: bytes) -> tuple[int, int] | None:
@@ -183,7 +192,7 @@ class CatOfTheDayWidget(Widget):
     self._loaded: tuple[str, float] | None = None  # (path, mtime) of the texture
     self._last_check = -CHECK_S
     self._font = gui_app.font(FontWeight.MEDIUM)
-    # downloads run whatever the screen shows (screensaver, settings), only while parked
+    # downloads run whatever the screen shows (screensaver, settings), only while parked on Wi-Fi
     threading.Thread(target=self._download_worker, daemon=True).start()
 
   def _download_worker(self):
@@ -191,7 +200,7 @@ class CatOfTheDayWidget(Widget):
     retry = RETRY_FIRST_S
     while True:
       today = day_number(time.time())  # noqa: TID251 - the pool ages by calendar day
-      if ui_state.started or not self._pool.needs_cats(today):
+      if ui_state.started or not on_wifi() or not self._pool.needs_cats(today):
         time.sleep(IDLE_S)
       elif self._pool.add_one(today):
         retry = RETRY_FIRST_S

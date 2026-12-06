@@ -139,3 +139,7 @@ class TestCatOfTheDay(OpenpilotTestCase):
       pool = CatPool(os.path.join(blocker, "cats"), FakeCatApi())
       self.assertFalse(pool.add_one(DAY))
       self.assertIsNone(pool.pick(DAY))
+
+  def test_not_on_wifi_without_device_state(self):
+    from openpilot.selfdrive.ui.sunnypilot.widgets.cat_of_the_day import on_wifi
+    self.assertFalse(on_wifi())  # no deviceState received: no downloads
