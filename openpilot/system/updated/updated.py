@@ -93,6 +93,30 @@ def parse_release_notes(basedir: str) -> bytes:
     cloudlog.exception("failed to parse release notes")
   return b""
 
+
+def get_description(basedir: str) -> str:
+  """ "version / branch / commit / date" of the checkout in basedir, as the UI shows it """
+  if not os.path.exists(basedir):
+    return ""
+
+  version = ""
+  branch = ""
+  commit = ""
+  commit_date = ""
+  try:
+    branch = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], basedir).rstrip()
+    commit = run(["git", "rev-parse", "HEAD"], basedir).rstrip()[:7]
+    with open(os.path.join(basedir, "openpilot", "sunnypilot", "common", "version.h")) as f:
+      version = f.read().split('"')[1]
+
+    commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
+    dt = datetime.datetime.fromtimestamp(int(commit_unix_ts))
+    commit_date = dt.strftime("%b %d")
+  except Exception:
+    cloudlog.exception("updater.get_description")
+  return f"{version} / {branch} / {commit} / {commit_date}"
+
+
 def setup_git_options(cwd: str) -> None:
   # We sync FS object atimes (which NEOS doesn't use) and mtimes, but ctimes
   # are outside user control. Make sure Git is set up to ignore system ctimes,
@@ -281,26 +305,6 @@ class Updater:
       self.params.put("LastUpdateException", exception, block=True)
 
     # Write out current and new version info
-    def get_description(basedir: str) -> str:
-      if not os.path.exists(basedir):
-        return ""
-
-      version = ""
-      branch = ""
-      commit = ""
-      commit_date = ""
-      try:
-        branch = self.get_branch(basedir)
-        commit = self.get_commit_hash(basedir)[:7]
-        with open(os.path.join(basedir, "openpilot", "sunnypilot", "common", "version.h")) as f:
-          version = f.read().split('"')[1]
-
-        commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
-        dt = datetime.datetime.fromtimestamp(int(commit_unix_ts))
-        commit_date = dt.strftime("%b %d")
-      except Exception:
-        cloudlog.exception("updater.get_description")
-      return f"{version} / {branch} / {commit} / {commit_date}"
     self.params.put("UpdaterCurrentDescription", get_description(BASEDIR), block=True)
     self.params.put("UpdaterCurrentReleaseNotes", parse_release_notes(BASEDIR), block=True)
     self.params.put("UpdaterNewDescription", get_description(FINALIZED), block=True)
@@ -404,6 +408,9 @@ def main() -> None:
 
   if params.get_bool("DisableUpdates"):
     cloudlog.warning("updates are disabled by the DisableUpdates param")
+    # still describe the running version: the home screen and Settings > Software show it
+    params.put("UpdaterCurrentDescription", get_description(BASEDIR), block=True)
+    params.put("UpdaterCurrentReleaseNotes", parse_release_notes(BASEDIR), block=True)
     exit(0)
 
   with open(LOCK_FILE, 'w') as ov_lock_fd:
