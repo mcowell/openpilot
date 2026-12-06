@@ -85,3 +85,9 @@ class TestCatOfTheDay(OpenpilotTestCase):
       get = fake_get([(f"https://x/{i}.jpg", b"") for i in range(10)])
       self.assertFalse(fetch_cat("2026-12-05", d, get=get))
       self.assertIsNone(read_meta(d))
+
+  def test_fetch_write_failure_is_a_failed_fetch(self):
+    with tempfile.TemporaryDirectory() as d:
+      blocker = os.path.join(d, "file")
+      open(blocker, "w").close()  # cat_dir under a file: makedirs fails
+      self.assertFalse(fetch_cat("2026-12-05", os.path.join(blocker, "cats"), get=fake_get([("https://x/a.png", png(500, 400))])))

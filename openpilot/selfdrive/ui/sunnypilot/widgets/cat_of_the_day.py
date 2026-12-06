@@ -30,7 +30,9 @@ CAT_DIR = os.path.join(Paths.comma_home(), "cat_of_the_day") if PC else "/data/m
 # the device clock is UTC: a new day starts at 09:00 UTC = 4 am in Ottawa (5 am in summer), so the cat doesn't change
 # in the evening
 DAY_START_UTC_H = 9
-RETRY_S = 600  # after a failed fetch (offline, API down)
+# after a failed fetch (offline, API down, or Wi-Fi not up yet at boot): 30 s, doubling up to 10 min
+RETRY_FIRST_S = 30.
+RETRY_MAX_S = 600.
 CHECK_S = 5.0  # how often the picture file is checked for a new cat
 TRIES = 5  # pictures asked for per fetch, skipping ones that are too big or not PNG
 MAX_BYTES = 8_000_000
@@ -74,14 +76,17 @@ def fetch_cat(day: str, cat_dir: str = CAT_DIR, get=requests.get) -> bool:
     size = png_size(data)
     if size is None or size[0] * size[1] > MAX_PIXELS or len(data) > MAX_BYTES:
       continue
-    os.makedirs(cat_dir, exist_ok=True)
-    tmp = os.path.join(cat_dir, "cat.png.tmp")
-    with open(tmp, "wb") as f:
-      f.write(data)
-    os.replace(tmp, os.path.join(cat_dir, "cat.png"))
-    with open(tmp, "w") as f:
-      json.dump({"day": day, "url": url}, f)
-    os.replace(tmp, os.path.join(cat_dir, "cat.json"))
+    try:
+      os.makedirs(cat_dir, exist_ok=True)
+      tmp = os.path.join(cat_dir, "cat.png.tmp")
+      with open(tmp, "wb") as f:
+        f.write(data)
+      os.replace(tmp, os.path.join(cat_dir, "cat.png"))
+      with open(tmp, "w") as f:
+        json.dump({"day": day, "url": url}, f)
+      os.replace(tmp, os.path.join(cat_dir, "cat.json"))
+    except OSError:  # e.g. storage full: retried later like a network failure
+      return False
     return True
   return False
 
@@ -100,13 +105,18 @@ class CatOfTheDayWidget(Widget):
     self._texture: rl.Texture | None = None
     self._loaded_mtime: float | None = None
     self._last_check = -CHECK_S
-    self._last_try = -RETRY_S
+    self._next_try = 0.
+    self._retry_s = RETRY_FIRST_S
     self._thread: threading.Thread | None = None
     self._font = gui_app.font(FontWeight.MEDIUM)
 
   def _fetch_worker(self, day: str):
     drop_realtime()
-    fetch_cat(day, self._dir)
+    if fetch_cat(day, self._dir):
+      self._retry_s = RETRY_FIRST_S
+    else:
+      self._next_try = time.monotonic() + self._retry_s
+      self._retry_s = min(self._retry_s * 2, RETRY_MAX_S)
 
   def _update_state(self):
     now = time.monotonic()
@@ -117,8 +127,7 @@ class CatOfTheDayWidget(Widget):
     day = cat_day(time.time())  # noqa: TID251 - the cat changes with the calendar day
     meta = read_meta(self._dir)
     fetching = self._thread is not None and self._thread.is_alive()
-    if (meta or {}).get("day") != day and not fetching and now - self._last_try > RETRY_S:
-      self._last_try = now
+    if (meta or {}).get("day") != day and not fetching and now >= self._next_try:
       self._thread = threading.Thread(target=self._fetch_worker, args=(day,), daemon=True)
       self._thread.start()
 
