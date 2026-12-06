@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import raylib_nb as rl
 from openpilot.selfdrive.ui.layouts.home import HomeLayout, HomeLayoutState, HEAD_BUTTON_FONT_SIZE, SPACING
+from openpilot.selfdrive.ui.sunnypilot.widgets.cat_of_the_day import CatOfTheDayWidget
 from openpilot.selfdrive.ui.sunnypilot.widgets.device_status import DeviceStatusWidget
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment
@@ -21,6 +22,11 @@ class HomeLayoutSP(HomeLayout):
   def __init__(self):
     super().__init__()
     self._device_status = DeviceStatusWidget()
+    self._cat = CatOfTheDayWidget()
+
+  def _render_left_column(self):
+    # a cat picture of the day in place of upstream's comma prime ad
+    self._cat.render(self.left_column_rect)
 
   def _render_right_column(self):
     # car & device status in place of upstream's Firehose prompt; registration still shows until paired
