@@ -4,15 +4,19 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-Cat of the day for the offroad home screen's left column (in place of upstream's comma prime ad): a random cat picture
-from thecatapi.com, fetched once a day and kept on the device, so the last one still shows offline. The only requests
-are a GET to the cat API and one to its image host; nothing about the device or the car is sent.
+Cat of the day for the offroad home screen's left column (in place of upstream's comma prime ad).
+
+The device keeps a pool of POOL_SIZE random cat pictures from thecatapi.com. Each day it shows the one shown least
+recently, so the daily change needs no network (the device is usually off when parked and boots straight into a
+drive). Cats older than REFRESH_DAYS are replaced in the background whenever the device is on and parked; the old ones
+are only deleted once enough new ones arrived, so offline it keeps rotating what it has. The only requests are a GET to
+the cat API and one to its image host; nothing about the device or the car is sent.
 """
+import hashlib
 import json
 import os
 import threading
 import time
-from datetime import UTC, datetime
 
 import raylib_nb as rl
 import requests
@@ -20,6 +24,7 @@ import requests
 from openpilot.common.hardware import PC
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.realtime import drop_realtime
+from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
@@ -27,14 +32,18 @@ from openpilot.system.ui.widgets import Widget
 # PNG only: this raylib build can't decode JPEG
 CAT_API = "https://api.thecatapi.com/v1/images/search?mime_types=png&size=med"
 CAT_DIR = os.path.join(Paths.comma_home(), "cat_of_the_day") if PC else "/data/media/0/cat_of_the_day"
-# the device clock is UTC: a new day starts at 09:00 UTC = 4 am in Ottawa (5 am in summer), so the cat doesn't change
-# in the evening
+STATE_FILE = "cats.json"
+POOL_SIZE = 7  # cats kept: a different one each day of the week
+REFRESH_DAYS = 7  # a cat this many days old is replaced
+# the device clock is UTC: a new day starts at 09:00 UTC = 4 am in Ottawa (5 am in summer)
 DAY_START_UTC_H = 9
-# after a failed fetch (offline, API down, or Wi-Fi not up yet at boot): 30 s, doubling up to 10 min
+# background downloads: a check every IDLE_S; after a failure (offline, API down, Wi-Fi not up yet at boot) the next
+# try is RETRY_FIRST_S later, doubling up to RETRY_MAX_S
+IDLE_S = 60.
 RETRY_FIRST_S = 30.
 RETRY_MAX_S = 600.
-CHECK_S = 5.0  # how often the picture file is checked for a new cat
-TRIES = 5  # pictures asked for per fetch, skipping ones that are too big or not PNG
+CHECK_S = 5.0  # how often the widget checks which cat to show
+TRIES = 5  # pictures asked for per download, skipping ones that are too big, not PNG, or already in the pool
 MAX_BYTES = 8_000_000
 MAX_PIXELS = 4_000_000
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -44,8 +53,9 @@ LABEL = rl.Color(170, 170, 170, 255)
 PAD = 20
 
 
-def cat_day(unix_time: float) -> str:
-  return datetime.fromtimestamp(unix_time - DAY_START_UTC_H * 3600, tz=UTC).strftime("%Y-%m-%d")
+def day_number(unix_time: float) -> int:
+  """Days since 1970, each starting at DAY_START_UTC_H"""
+  return int((unix_time - DAY_START_UTC_H * 3600) // 86400)
 
 
 def png_size(data: bytes) -> tuple[int, int] | None:
@@ -55,40 +65,107 @@ def png_size(data: bytes) -> tuple[int, int] | None:
   return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
 
-def read_meta(cat_dir: str = CAT_DIR) -> dict | None:
-  try:
-    with open(os.path.join(cat_dir, "cat.json")) as f:
-      return json.load(f)
-  except (OSError, ValueError):
-    return None
-
-
-def fetch_cat(day: str, cat_dir: str = CAT_DIR, get=requests.get) -> bool:
-  """Download a random cat picture to cat_dir/cat.png (+ cat.json with its day and URL). True on success."""
+def download_cat(skip_urls: set[str], get=requests.get) -> tuple[str, bytes] | None:
+  """(url, PNG bytes) of a random cat not in skip_urls, None if offline or nothing usable came back"""
   for _ in range(TRIES):
     try:
       url = get(CAT_API, timeout=10).json()[0]["url"]
-      if not url.lower().endswith(".png"):
+      if not url.lower().endswith(".png") or url in skip_urls:
         continue
       data = get(url, timeout=20).content
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
-      return False
+      return None
     size = png_size(data)
-    if size is None or size[0] * size[1] > MAX_PIXELS or len(data) > MAX_BYTES:
-      continue
+    if size is not None and size[0] * size[1] <= MAX_PIXELS and len(data) <= MAX_BYTES:
+      return url, data
+  return None
+
+
+class CatPool:
+  """The cats on disk and which one is today's. cats.json:
+  {"cats": [{"file", "url", "added": day}], "shown": {file: last day shown}, "today": {"day", "file"}}"""
+
+  def __init__(self, cat_dir: str = CAT_DIR, get=requests.get):
+    self.dir = cat_dir
+    self._get = get
+    self._lock = threading.Lock()  # the UI thread picks, the download thread adds
+
+  def _load(self) -> dict:
     try:
-      os.makedirs(cat_dir, exist_ok=True)
-      tmp = os.path.join(cat_dir, "cat.png.tmp")
+      with open(os.path.join(self.dir, STATE_FILE)) as f:
+        state = json.load(f)
+    except (OSError, ValueError):
+      state = {}
+    state.setdefault("cats", [])
+    state.setdefault("shown", {})
+    state.setdefault("today", None)
+    return state
+
+  def _save(self, state: dict) -> None:
+    tmp = os.path.join(self.dir, STATE_FILE + ".tmp")
+    with open(tmp, "w") as f:
+      json.dump(state, f)
+    os.replace(tmp, os.path.join(self.dir, STATE_FILE))
+
+  @staticmethod
+  def _fresh(state: dict, today: int) -> list[dict]:
+    return [c for c in state["cats"] if today - c["added"] < REFRESH_DAYS]
+
+  def needs_cats(self, today: int) -> bool:
+    with self._lock:
+      return len(self._fresh(self._load(), today)) < POOL_SIZE
+
+  def add_one(self, today: int) -> bool:
+    """Download one new cat into the pool; once the pool is full of fresh cats, the stale ones go. False on failure."""
+    with self._lock:
+      known = {c["url"] for c in self._load()["cats"]}
+    got = download_cat(known, self._get)  # no lock held while downloading
+    if got is None:
+      return False
+    url, data = got
+    name = f"cat_{hashlib.sha1(url.encode()).hexdigest()[:12]}.png"
+    try:
+      os.makedirs(self.dir, exist_ok=True)
+      tmp = os.path.join(self.dir, name + ".tmp")
       with open(tmp, "wb") as f:
         f.write(data)
-      os.replace(tmp, os.path.join(cat_dir, "cat.png"))
-      with open(tmp, "w") as f:
-        json.dump({"day": day, "url": url}, f)
-      os.replace(tmp, os.path.join(cat_dir, "cat.json"))
+      os.replace(tmp, os.path.join(self.dir, name))
+      with self._lock:
+        state = self._load()
+        state["cats"].append({"file": name, "url": url, "added": today})
+        if len(self._fresh(state, today)) >= POOL_SIZE:
+          pinned = (state["today"] or {}).get("file")
+          for c in [c for c in state["cats"] if today - c["added"] >= REFRESH_DAYS and c["file"] != pinned]:
+            state["cats"].remove(c)
+            state["shown"].pop(c["file"], None)
+            try:
+              os.remove(os.path.join(self.dir, c["file"]))
+            except OSError:
+              pass
+        self._save(state)
     except OSError:  # e.g. storage full: retried later like a network failure
       return False
     return True
-  return False
+
+  def pick(self, today: int) -> str | None:
+    """Path of today's cat: chosen at the first look each day (never shown first, else shown least recently), then kept
+    all day. None while the pool is empty."""
+    with self._lock:
+      state = self._load()
+      cats = [c for c in state["cats"] if os.path.isfile(os.path.join(self.dir, c["file"]))]
+      if not cats:
+        return None
+      pin = state["today"]
+      if pin and pin["day"] == today and any(c["file"] == pin["file"] for c in cats):
+        return os.path.join(self.dir, pin["file"])
+      cat = min(cats, key=lambda c: (state["shown"].get(c["file"], -1), -c["added"]))
+      state["shown"][cat["file"]] = today
+      state["today"] = {"day": today, "file": cat["file"]}
+      try:
+        self._save(state)
+      except OSError:
+        pass  # shown anyway; the choice is made again on the next check
+      return os.path.join(self.dir, cat["file"])
 
 
 def fit(src_w: float, src_h: float, rect: rl.Rectangle) -> rl.Rectangle:
@@ -101,22 +178,27 @@ def fit(src_w: float, src_h: float, rect: rl.Rectangle) -> rl.Rectangle:
 class CatOfTheDayWidget(Widget):
   def __init__(self, cat_dir: str = CAT_DIR):
     super().__init__()
-    self._dir = cat_dir
+    self._pool = CatPool(cat_dir)
     self._texture: rl.Texture | None = None
-    self._loaded_mtime: float | None = None
+    self._loaded: tuple[str, float] | None = None  # (path, mtime) of the texture
     self._last_check = -CHECK_S
-    self._next_try = 0.
-    self._retry_s = RETRY_FIRST_S
-    self._thread: threading.Thread | None = None
     self._font = gui_app.font(FontWeight.MEDIUM)
+    # downloads run whatever the screen shows (screensaver, settings), only while parked
+    threading.Thread(target=self._download_worker, daemon=True).start()
 
-  def _fetch_worker(self, day: str):
+  def _download_worker(self):
     drop_realtime()
-    if fetch_cat(day, self._dir):
-      self._retry_s = RETRY_FIRST_S
-    else:
-      self._next_try = time.monotonic() + self._retry_s
-      self._retry_s = min(self._retry_s * 2, RETRY_MAX_S)
+    retry = RETRY_FIRST_S
+    while True:
+      today = day_number(time.time())  # noqa: TID251 - the pool ages by calendar day
+      if ui_state.started or not self._pool.needs_cats(today):
+        time.sleep(IDLE_S)
+      elif self._pool.add_one(today):
+        retry = RETRY_FIRST_S
+        time.sleep(1.)
+      else:
+        time.sleep(retry)
+        retry = min(retry * 2, RETRY_MAX_S)
 
   def _update_state(self):
     now = time.monotonic()
@@ -124,20 +206,15 @@ class CatOfTheDayWidget(Widget):
       return
     self._last_check = now
 
-    day = cat_day(time.time())  # noqa: TID251 - the cat changes with the calendar day
-    meta = read_meta(self._dir)
-    fetching = self._thread is not None and self._thread.is_alive()
-    if (meta or {}).get("day") != day and not fetching and now >= self._next_try:
-      self._thread = threading.Thread(target=self._fetch_worker, args=(day,), daemon=True)
-      self._thread.start()
-
-    path = os.path.join(self._dir, "cat.png")
+    path = self._pool.pick(day_number(time.time()))  # noqa: TID251 - the cat changes with the calendar day
+    if path is None:
+      return
     try:
-      mtime = os.path.getmtime(path)
+      key = (path, os.path.getmtime(path))
     except OSError:
       return
-    if mtime != self._loaded_mtime:
-      self._loaded_mtime = mtime
+    if key != self._loaded:
+      self._loaded = key
       self._load(path)
 
   def _load(self, path: str):
