@@ -76,3 +76,12 @@ yellow lane-shift diamonds and a diagonal-arrow diamond as hard negatives. Held-
 >= 0.7, other 3/8853. Replayed over all 79 drives: both false zones (lane shifts on Richmond Rd and the 417) are gone,
 all real zones are kept. One borderline speed sign (backlit 40, reads 0.53-0.73 vs the 0.6 threshold) is lost because
 the reader's frame schedule shifted; same reads with v6 and v7 when replayed on its own.
+
+Classifier v13 (2026-12-09): night and dusk. Adds 5224 crops cut by signd itself from the night and dusk drives
+(eye-labelled tracks; signs with an "ahead" arrow and orange advisory plates are reject), plus hard cases from the
+replays: "40 AREA ... ENDS" stacks as end of zone (269 crops, also seen small and far away), "AREA BEGINS" stacks as
+their value, a MAXIMUM 100 / MINIMUM 60 pair as 100, and as reject the 416 guide sign, a Quebec autoroute shield and
+school AHEAD plates. Replayed over all 101 drives (1533 segments): night speed signs shown 63/78 (v12: 48), dusk 58/60
+(51), no ahead or advisory sign read as a limit at night. Day: ~3 min of "40 AREA ENDS" shown as 40 and school AHEAD
+shown as 50 are gone; left are ~1 min of 40 at four AREA ENDS signs (one cut off by the top of the frame) and an
+"ahead" 40 shown 10 s early; one 110 and one 50 BEGINS are missed.
