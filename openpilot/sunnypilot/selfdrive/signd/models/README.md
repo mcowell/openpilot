@@ -85,3 +85,13 @@ school AHEAD plates. Replayed over all 101 drives (1533 segments): night speed s
 (51), no ahead or advisory sign read as a limit at night. Day: ~3 min of "40 AREA ENDS" shown as 40 and school AHEAD
 shown as 50 are gone; left are ~1 min of 40 at four AREA ENDS signs (one cut off by the top of the frame) and an
 "ahead" 40 shown 10 s early; one 110 and one 50 BEGINS are missed.
+
+Detector v11 (2026-12-11): night and dusk. Fine-tuned gently from detector v9 (10 epochs, lr0 0.001) with 2096 own-drive
+night and dusk frames of the eye-labelled speed sign tracks, boxes snapped to detector v9's own box shape where it saw the
+sign at all (a first try with the scan's raw boxes, twice the night weight and 20 epochs lowered daytime scores by ~0.1
+and lost daytime signs). Held-out night drives: signs found at score >= 0.3 64% (v9: 24%), >= 0.5 49% (12%); held-out
+own-drive daytime frames unchanged (85% / 85%). On the 3X: 68.8 ms (416), 12.5 ms (local 160). Replayed over all 105
+drives with classifier v13: ~25 more real night and dusk signs shown, a 110, a 50 BEGINS and a 49 s "40 AREA ENDS" from
+the backlog fixed, a 3 min "ahead" 60 gone; two daytime signs read too few times to show (a 60 seen only close up at a
+turn, a 40 BEGINS). Left for the classifier: a county road shield "20" on a green guide sign (v13 reads it 0.91; shown
+for a minute in this replay) and blurry dusk 60s read as 80 close up.
