@@ -95,3 +95,7 @@ drives with classifier v13: ~25 more real night and dusk signs shown, a 110, a 5
 the backlog fixed, a 3 min "ahead" 60 gone; two daytime signs read too few times to show (a 60 seen only close up at a
 turn, a 40 BEGINS). Left for the classifier: a county road shield "20" on a green guide sign (v13 reads it 0.91; shown
 for a minute in this replay) and blurry dusk 60s read as 80 close up.
+REVERTED to detector v9 (2026-12-13): on the first highway drives (401, 417) v11 boxed 110 signs seen far away
+(19-32 px) at dusk and night, which classifier v13 read as 80 with high confidence; with no later sign read to replace
+it, 80 stayed on the 110 highway for up to 16 min. v9 doesn't box those signs. To come back after the classifier learns
+to skip far, blurry signs.
