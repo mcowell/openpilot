@@ -99,3 +99,14 @@ REVERTED to detector v9 (2026-12-13): on the first highway drives (401, 417) v11
 (19-32 px) at dusk and night, which classifier v13 read as 80 with high confidence; with no later sign read to replace
 it, 80 stayed on the 110 highway for up to 16 min. v9 doesn't box those signs. To come back after the classifier learns
 to skip far, blurry signs.
+
+Classifier v14 + detector v11 back (2026-12-14). Classifier v14 learns to skip the far signs that made detector v11 fail
+on the highway: night and dusk speed sign crops under 26 px tall, which v13 trained as their value (287 of them as 80),
+are now reject, and so are 916 eye-labelled crops from the 401/417/416 highway drives (small ones reject, legible 100s
+and 110s as their value), 1500 synthetic King's Highway crown shields, and 78 green guide sign and route shield crops
+plus pedestrian countdown timers from own drives. Replayed over all 123 drives with detector v11, against what the car
+ran (detector v9 + classifier v13): on the 2026-12-11..13 highway drives the time a too-low limit was shown on a
+100+ km/h road drops from 8.0 min to 0, the Highway 16/49 shields are no longer read as 10/40 and a 417 crown shield
+not as 40, and more night and dusk signs are read. Left: motion-blurred close-ups of dusk 60s still read as 80 (v13
+does the same; up to 22 s shown where the map also says 80), an "Adopt a Roadway" sign read as 50 (32 s), and a small
+100 BEGINS on the 417 is missed (v13 too).
