@@ -426,6 +426,15 @@ class TestCheckAtSign:
     drive(self.f, 8., t + 0.5, v_ego=15., road='Robertson Road')
     assert self.f.state.speed_limit == 60
 
+  def test_side_street_sign_read_many_times_is_undone(self):
+    # 4 readings: accepted after 2, accepted again (same value) after 4; the check must still restore 60, not 40
+    t = self.t
+    for k in range(4):
+      self.f.update(t + 0.25 * k, [sign_at(40, 60. - 3.75 * k, -15.)], 15., 0., 'Robertson Road')
+    assert self.f.state.speed_limit == 40
+    drive(self.f, 8., t + 0.75, v_ego=15., road='Robertson Road')
+    assert self.f.state.speed_limit == 60
+
   def test_sign_turned_away_from_is_undone(self):
     # read 70 m ahead beside the road, but the car turns left (90 deg over 4 s) before reaching it
     f, t = self.f, self.t
@@ -441,3 +450,152 @@ class TestCheckAtSign:
     t = pass_sign(f, 60, 0., left=-4.)
     pass_sign(f, 40, t, left=-15.)
     assert f.state.speed_limit == 40
+
+
+HWY = 'Highway 417'
+
+
+def accept(f, value, start_t, map_limit, road=HWY, v_ego=30.):
+  """read a sign while driving on a road with this map limit; returns the time after it"""
+  t = start_t
+  for t, dets in approaching(value, 3, start_t=start_t):
+    f.update(t, dets, v_ego, 0., road, map_limit)
+  return t
+
+
+def cruise(f, metres, t, map_limit, v_ego=30., road=HWY, work_zone=False):
+  """no signs in view for this many metres at 20 Hz; returns the time at the end"""
+  for _ in range(round(metres / v_ego * 20)):
+    t += 0.05
+    f.update(t, [], v_ego, 0., road, map_limit, work_zone)
+  return t
+
+
+class TestLowLimitHold(OpenpilotTestCase):
+  def setup_method(self):
+    self.f = SignFilter(FilterParams(check_at_sign=False))
+
+  def test_low_limit_on_fast_road_dropped_after_distance(self):
+    f = self.f
+    t = accept(f, 80, 0., map_limit=110.)
+    t = cruise(f, 2900., t, map_limit=110.)
+    assert f.state.speed_limit == 80 and not f.state.hold_released
+    t = cruise(f, 200., t, map_limit=110.)
+    assert f.state.speed_limit == 0 and f.state.hold_released
+    cruise(f, 31. * 30., t, map_limit=110.)  # the flag is a short notice, not a state
+    assert not f.state.hold_released
+
+  def test_reading_the_limit_again_restarts_distance(self):
+    f = self.f
+    t = accept(f, 80, 0., map_limit=110.)
+    t = cruise(f, 2000., t, map_limit=110.)
+    t = accept(f, 80, t, map_limit=110.)  # work zone limits are posted again every few km
+    cruise(f, 2000., t, map_limit=110.)
+    assert f.state.speed_limit == 80
+
+  def test_single_reading_restarts_distance(self):
+    f = self.f
+    t = accept(f, 80, 0., map_limit=110.)
+    t = cruise(f, 2000., t, map_limit=110.)
+    t, dets = approaching(80, 1, start_t=t + 0.05)[0]
+    f.update(t, dets, 30., 0., HWY, 110.)
+    assert f.state.distance_low_hold == 0.
+    cruise(f, 2000., t, map_limit=110.)
+    assert f.state.speed_limit == 80
+
+  def test_road_work_signs_keep_the_limit(self):
+    f = self.f
+    t = accept(f, 80, 0., map_limit=110.)
+    t = cruise(f, 5000., t, map_limit=110., work_zone=True)
+    assert f.state.speed_limit == 80
+    cruise(f, 3100., t, map_limit=110.)
+    assert f.state.speed_limit == 0 and f.state.hold_released
+
+  def test_slower_road_keeps_the_limit(self):
+    f = self.f
+    t = accept(f, 60, 0., map_limit=80., v_ego=20.)
+    cruise(f, 5000., t, map_limit=80., v_ego=20.)
+    assert f.state.speed_limit == 60
+
+  def test_limit_near_the_map_limit_kept(self):
+    f = self.f
+    t = accept(f, 90, 0., map_limit=100.)
+    cruise(f, 5000., t, map_limit=100.)
+    assert f.state.speed_limit == 90
+
+  def test_higher_limit_than_map_kept(self):
+    f = self.f
+    t = accept(f, 110, 0., map_limit=100.)
+    cruise(f, 5000., t, map_limit=100.)
+    assert f.state.speed_limit == 110
+
+  def test_missing_map_limit_pauses_distance(self):
+    f = self.f
+    t = accept(f, 80, 0., map_limit=110.)
+    t = cruise(f, 2000., t, map_limit=110.)
+    t = cruise(f, 2000., t, map_limit=0.)
+    assert f.state.speed_limit == 80
+    cruise(f, 1100., t, map_limit=110.)
+    assert f.state.speed_limit == 0
+
+  def test_new_limit_clears_the_flag(self):
+    f = self.f
+    t = accept(f, 80, 0., map_limit=110.)
+    t = cruise(f, 3100., t, map_limit=110.)
+    assert f.state.hold_released
+    accept(f, 100, t + 1., map_limit=110.)
+    assert f.state.speed_limit == 100 and not f.state.hold_released
+
+  def test_can_be_turned_off(self):
+    f = SignFilter(FilterParams(check_at_sign=False, low_hold_distance=0.))
+    t = accept(f, 80, 0., map_limit=110.)
+    cruise(f, 5000., t, map_limit=110.)
+    assert f.state.speed_limit == 80
+
+  def test_mph(self):
+    f = SignFilter(FilterParams(check_at_sign=False), is_metric=False)
+    t = accept(f, 45, 0., map_limit=65., road='Interstate 87')
+    t = cruise(f, 2900., t, map_limit=65., road='Interstate 87')
+    assert f.state.speed_limit == 45
+    cruise(f, 200., t, map_limit=65., road='Interstate 87')
+    assert f.state.speed_limit == 0 and f.state.hold_released
+
+
+def side_sign(value, t, u, size=0.06, confidence=0.9):
+  """a detection whose box centre is u frame widths right of the image centre"""
+  return t, [Detection(value, confidence, (0.5 + u - size / 2, 0.3, size, size * 1.2))]
+
+
+class TestMotionBlur(OpenpilotTestCase):
+  # a dusk 60 passed at 18 m/s: read 60 while ahead, then 80 in the last half second as it sweeps out to the side
+  def setup_method(self):
+    self.f = SignFilter(FilterParams(check_at_sign=False))
+    for t, dets in approaching(60, 4):
+      self.f.update(t, dets, 18., 0., 'Old Richmond Road')
+    assert self.f.state.speed_limit == 60
+    self.t = 0.8
+
+  def feed(self, f, value, t0, u):
+    for k in range(3):
+      t, dets = side_sign(value, t0 + 0.2 * k, u + 0.04 * k)
+      f.update(t, dets, 18., 0., 'Old Richmond Road')
+
+  def test_blurred_flip_of_the_same_sign_ignored(self):
+    self.feed(self.f, 80, self.t, u=0.22)  # |u| * v = 4+
+    assert self.f.state.speed_limit == 60
+
+  def test_sharp_reading_of_another_value_accepted(self):
+    self.feed(self.f, 80, self.t, u=0.05)  # near the image centre: no smear
+    assert self.f.state.speed_limit == 80
+
+  def test_another_sign_later_accepted_even_at_the_side(self):
+    t = drive(self.f, 10., self.t, v_ego=18., road='Old Richmond Road')  # held limit not read for 10 s
+    self.feed(self.f, 80, t, u=0.22)
+    assert self.f.state.speed_limit == 80
+
+  def test_can_be_turned_off(self):
+    f = SignFilter(FilterParams(check_at_sign=False, max_sweep=0.))
+    for t, dets in approaching(60, 4):
+      f.update(t, dets, 18., 0., 'Old Richmond Road')
+    self.feed(f, 80, 0.8, u=0.22)
+    assert f.state.speed_limit == 80

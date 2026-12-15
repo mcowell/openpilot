@@ -65,6 +65,7 @@ class SpeedLimitResolver:
     self.school_zone = False  # the resolved limit is the camera's and it is a school zone limit
     self._vision_school_zone = False
     self.work_zone = False  # the camera saw a road work sign recently (whatever the limit's source)
+    self.hold_released = False  # the camera just dropped a low limit on a fast road (signd's low limit rule)
     for source in ALL_SOURCES:
       self._reset_limit_sources(source)
 
@@ -129,6 +130,7 @@ class SpeedLimitResolver:
     self._reset_limit_sources(SpeedLimitSource.vision)
     self._vision_school_zone = False
     self.work_zone = False
+    self.hold_released = False
     if VisionMode(self.vision_mode) == VisionMode.off:
       return
 
@@ -141,6 +143,7 @@ class SpeedLimitResolver:
     self.limit_solutions[SpeedLimitSource.vision] = vision_data.speedLimit if vision_data.speedLimitValid else 0.
     self._vision_school_zone = vision_data.speedLimitValid and vision_data.schoolZone
     self.work_zone = vision_data.workZone
+    self.hold_released = vision_data.holdReleased
     self.distance_solutions[SpeedLimitSource.vision] = 0.
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:

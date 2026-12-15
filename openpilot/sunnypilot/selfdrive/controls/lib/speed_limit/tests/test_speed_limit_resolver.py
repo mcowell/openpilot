@@ -51,6 +51,7 @@ def setup_sm_mock(mocker, vision_alive=True):
     'speedLimitValid': True,
     'schoolZone': False,
     'workZone': False,
+    'holdReleased': False,
   }, mocker)
   gps_data = create_mock({
     'unixTimestampMillis': time.monotonic() * 1e3,
@@ -203,6 +204,21 @@ class TestSpeedLimitResolverVision(OpenpilotTestCase):
     sm_mock.alive = {'liveVisionSpeedLimitSP': False}  # signd stopped
     resolver.update(20, sm_mock)
     assert not resolver.work_zone
+
+  def test_hold_released_passed_on(self, resolver_class, mocker):
+    # the camera dropped its low limit: the map's limit comes back, and SLA must ask before speeding up to it
+    resolver = resolver_class()
+    resolver.policy = Policy.map_data_only
+    resolver.vision_mode = VisionMode.priority
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock['liveVisionSpeedLimitSP'].speedLimitValid = False
+    sm_mock['liveVisionSpeedLimitSP'].holdReleased = True
+    resolver.update(20, sm_mock)
+    assert resolver.source == SpeedLimitSource.map and resolver.hold_released
+
+    sm_mock.alive = {'liveVisionSpeedLimitSP': False}  # signd stopped
+    resolver.update(20, sm_mock)
+    assert not resolver.hold_released
 
   @parameterized.expand([(p,) for p in Policy if p != Policy.combined], names=["policy"])
   def test_vision_fallback(self, resolver_class, policy, mocker):

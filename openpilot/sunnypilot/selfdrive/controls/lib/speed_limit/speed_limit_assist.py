@@ -85,6 +85,7 @@ class SpeedLimitAssist:
     self.speed_limit_final_last_conv = 0
     self.prev_speed_limit_final_last_conv = 0
     self._distance = 0.
+    self._confirm_increase = False
     self.state = SpeedLimitAssistState.disabled
     self._state_prev = SpeedLimitAssistState.disabled
     self.pcm_op_long = CP.openpilotLongitudinalControl and CP.pcmCruise
@@ -194,6 +195,11 @@ class SpeedLimitAssist:
   def apply_confirm_speed_threshold(self) -> bool:
     # below CST: always require user confirmation
     if self.v_cruise_cluster_below_confirm_speed_threshold:
+      return True
+
+    # a higher limit that only comes back because the camera's lower one timed out (no sign confirmed the end of the
+    # lower limit): user confirmation required
+    if self._confirm_increase and self._speed_limit > self.speed_limit_prev:
       return True
 
     # at/above CST:
@@ -380,7 +386,8 @@ class SpeedLimitAssist:
           self.update_active_event(events_sp)
 
   def update(self, long_enabled: bool, long_override: bool, v_ego: float, a_ego: float, v_cruise_cluster: float, speed_limit: float,
-             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP) -> None:
+             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP,
+             confirm_increase: bool = False) -> None:
     self.long_enabled = long_enabled
     self.v_ego = v_ego
     self.a_ego = a_ego
@@ -389,6 +396,7 @@ class SpeedLimitAssist:
     self._speed_limit = speed_limit
     self._speed_limit_final_last = speed_limit_final_last
     self._distance = distance
+    self._confirm_increase = confirm_increase
 
     self.update_params()
     self.update_calculations(v_cruise_cluster)

@@ -272,6 +272,36 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
       elif initial_state in ACTIVE_STATES:
         assert self.sla.state in ACTIVE_STATES
 
+  # a higher limit that comes back because the camera's lower limit timed out (signd's low limit rule) is never applied
+  # without the driver's confirmation, even at/above the confirm speed threshold; lower limits still are
+  @parameterized.expand([(True,), (False,)])
+  def test_increase_after_release_needs_confirmation(self, pcm_op_long):
+    self.sla.pcm_op_long = pcm_op_long
+    low, high = 55 * CV.MPH_TO_MS, 70 * CV.MPH_TO_MS
+    cluster = self.pcm_long_max_set_speed if pcm_op_long else low
+    self.initialize_active_state(cluster)
+    self.sla.speed_limit_prev = low
+    self.sla.update(True, False, low, 0, cluster, high, high, True, 0, self.events_sp, confirm_increase=True)
+    assert self.sla.state == SpeedLimitAssistState.preActive
+
+  @parameterized.expand([(True,), (False,)])
+  def test_increase_without_release_applies(self, pcm_op_long):
+    self.sla.pcm_op_long = pcm_op_long
+    low, high = 55 * CV.MPH_TO_MS, 70 * CV.MPH_TO_MS
+    cluster = self.pcm_long_max_set_speed if pcm_op_long else low
+    self.initialize_active_state(cluster)
+    self.sla.speed_limit_prev = low
+    self.sla.update(True, False, low, 0, cluster, high, high, True, 0, self.events_sp)
+    assert self.sla.state in ACTIVE_STATES
+
+  def test_decrease_after_release_applies(self):
+    self.sla.pcm_op_long = False
+    low, high = 55 * CV.MPH_TO_MS, 70 * CV.MPH_TO_MS
+    self.initialize_active_state(high)
+    self.sla.speed_limit_prev = high
+    self.sla.update(True, False, high, 0, high, low, low, True, 0, self.events_sp, confirm_increase=True)
+    assert self.sla.state in ACTIVE_STATES
+
 
 class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
 
