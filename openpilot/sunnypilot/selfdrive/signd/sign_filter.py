@@ -37,7 +37,7 @@ class Detection:
   def position(self) -> tuple[float, float] | None:
     """Rough sign position from the box, (forward, left) in m from the road camera: pinhole model with the sign's
     panel size (from its height, or its width when the frame edge cuts the height). None when both are cut."""
-    x, y, w, h = self.box
+    x, _, w, h = self.box
     if self.clipped_v and self.clipped_h:
       return None
     z = ROAD_FOCAL_X * PANEL_W / max(w, 1e-6) if self.clipped_v else ROAD_FOCAL_Y * PANEL_H / max(h, 1e-6)

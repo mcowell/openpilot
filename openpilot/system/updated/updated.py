@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import sys
 import os
 import re
 import datetime
@@ -411,7 +412,7 @@ def main() -> None:
     # still describe the running version: the home screen and Settings > Software show it
     params.put("UpdaterCurrentDescription", get_description(BASEDIR), block=True)
     params.put("UpdaterCurrentReleaseNotes", parse_release_notes(BASEDIR), block=True)
-    exit(0)
+    sys.exit(0)
 
   with open(LOCK_FILE, 'w') as ov_lock_fd:
     try:

@@ -103,7 +103,7 @@ def classifier_crop(img: np.ndarray, box) -> np.ndarray:
 def school_region(box, w: int, h: int) -> tuple[int, int, int, int] | None:
   """Frame region (x0, y0, x1, y1, even aligned, inside the frame) for the school check above box (x0, y0, x1, y1, full
   frame px), and None if the region is mostly outside the frame"""
-  x0, y0, x1, y1 = box
+  x0, y0, x1, _ = box
   bw = x1 - x0
   rx0, ry0, rx1, ry1 = x0 - SCH_X * bw, y0 - SCH_TOP * bw, x1 + SCH_X * bw, y0 + SCH_BOTTOM * bw
   cx0, cy0 = max(0, int(rx0)) & ~1, max(0, int(ry0)) & ~1
@@ -116,7 +116,7 @@ def school_region(box, w: int, h: int) -> tuple[int, int, int, int] | None:
 def school_crop(region_rgb: np.ndarray, region, box) -> np.ndarray:
   """SCH_H x SCH_W crop for the school check: the area above box, cut from region_rgb (the frame's school_region(),
   converted to RGB) with the parts outside the frame grey, as in training"""
-  x0, y0, x1, y1 = box
+  x0, y0, x1, _ = box
   bw = x1 - x0
   ex0, ey0 = int(round(x0 - SCH_X * bw)), int(round(y0 - SCH_TOP * bw))
   ex1, ey1 = int(round(x1 + SCH_X * bw)), int(round(y0 + SCH_BOTTOM * bw))
