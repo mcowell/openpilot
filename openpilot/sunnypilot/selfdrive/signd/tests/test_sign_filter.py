@@ -552,6 +552,60 @@ class TestLowLimitHold(OpenpilotTestCase):
     cruise(f, 5000., t, map_limit=110.)
     assert f.state.speed_limit == 80
 
+  def test_limit_the_map_agreed_with_goes_sooner(self):
+    # a 60 zone the map knows; its end sign (110) was missed, then the map's limit goes up
+    f = self.f
+    t = accept(f, 60, 0., map_limit=60., v_ego=20.)
+    t = cruise(f, 1500., t, map_limit=60., v_ego=20.)
+    t = cruise(f, 900., t, map_limit=110.)
+    assert f.state.speed_limit == 60
+    cruise(f, 200., t, map_limit=110.)
+    assert f.state.speed_limit == 0 and f.state.hold_released
+
+  def test_map_agreement_forgotten_with_the_limit(self):
+    # a work zone 80 after a known 60 zone holds the full distance
+    f = self.f
+    t = accept(f, 60, 0., map_limit=60., v_ego=20.)
+    t = accept(f, 80, t + 5., map_limit=110.)
+    t = cruise(f, 2000., t, map_limit=110.)
+    assert f.state.speed_limit == 80
+    cruise(f, 1200., t, map_limit=110.)
+    assert f.state.speed_limit == 0
+
+  def test_end_sign_cut_off_while_passing(self):
+    def passing(after, value=40, held=True, map_limit=40., **kw):
+      f = SignFilter(FilterParams(check_at_sign=False, **kw))
+      if held:
+        for t, dets in approaching(40, 3, start_t=-60.):
+          f.update(t, dets, 14., map_limit=map_limit, road='Southwood Drive')
+        assert f.state.speed_limit == 40
+      for t, dets in approaching(0, 5):
+        f.update(t, dets, 14., map_limit=map_limit, road='Southwood Drive')
+      assert f.state.speed_limit == 0
+      for i in range(2):
+        f.update(4 * DT + after + i * 0.1, [Detection(value, 0.9, (0.8, 0.1, 0.05, 0.06 + 0.01 * i))], 14.,
+                 map_limit=map_limit, road='Southwood Drive')
+      return f.state.speed_limit
+    assert passing(0.3) == 0  # the same sign, ENDS tab out of the frame
+    assert passing(0.3, held=False) == 0  # the limit that ended was never read: the map knows it
+    assert passing(0.3, end_window=0.) == 40
+    assert passing(5.) == 40  # another sign
+    assert passing(0.3, value=50) == 50  # the next limit, posted with the end of the last
+
+  def test_limit_far_below_the_map_ignored(self):
+    def read(value, map_limit, **kw):
+      f = SignFilter(FilterParams(check_at_sign=False, **kw))
+      for t, dets in approaching(value, 5):
+        f.update(t, dets, 25., map_limit=map_limit, road='Highway 15')
+      return f.state.speed_limit
+    assert read(10, 80.) == 0  # a private entrance beside the road
+    assert read(10, 80., min_map_ratio=0.) == 10
+    assert read(10, 0.) == 10  # no map limit to compare with
+    assert read(40, 80.) == 40  # school and work zones
+    assert read(20, 50.) == 20
+    assert read(30, 100.) == 30  # construction
+    assert read(60, 110.) == 60
+
   def test_mph(self):
     f = SignFilter(FilterParams(check_at_sign=False), is_metric=False)
     t = accept(f, 45, 0., map_limit=65., road='Interstate 87')

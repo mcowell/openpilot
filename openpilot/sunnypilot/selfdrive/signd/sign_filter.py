@@ -86,6 +86,12 @@ class FilterParams:
   # a sign that agrees with the map needs only this many reads: at signd's rate, a sign passed at speed or just after a
   # turn is often read once. Accepting it can't show anything the map doesn't already say.
   min_hits_map_agree: int = 1
+  # a limit at or below this share of the map's isn't the road's, like a sign at a private entrance (a 10 beside an 80
+  # road). Ignored. Not higher: an orange construction 30 was read where the map said 100, a 20 zone where it said 50. 0: off
+  min_map_ratio: float = 0.25
+  # passing a "MAXIMUM 40 / ENDS" sign, the ENDS tab leaves the frame first and the last readings are of a plain 40: for
+  # this long after an end of zone reading, the limit that ended (the held one, or the map's) isn't accepted. 0: off
+  end_window: float = 2.  # s
   # check a newly accepted limit again where its sign stands: if the car passes the sign further than max_pass_offset
   # to the side (a sign on a side street, or at a corner the car turned away from), the sign wasn't this road's and the
   # previous limit comes back. The sign's position is a rough estimate from its box (Detection.position()).
@@ -125,6 +131,9 @@ class FilterParams:
   low_hold_distance: float = 3000.  # m; 0: off
   low_hold_min_map: tuple[int, int] = (100, 60)  # (km/h, mph) map limit from which a road counts as fast
   low_hold_margin: tuple[int, int] = (15, 10)  # (km/h, mph) how far below the map limit the camera limit is
+  # the map had the same limit while it was held, so the map knows this zone: when the map's limit then goes up, the zone
+  # has ended (its end sign was missed) and the limit is dropped sooner
+  low_hold_distance_map_agreed: float = 1000.  # m; 0: same as low_hold_distance
   release_flag_time: float = 30.  # s SignFilterState.hold_released stays set after such a drop (until another limit)
 
 
@@ -137,6 +146,7 @@ class SignFilterState:
   school_zone: bool = False  # the held limit is a school zone limit
   distance_since_school: float = 0.  # m since the last school reading (while school_zone)
   distance_low_hold: float = 0.  # m on a fast road since the last reading of the held (low) limit or road work sign
+  map_agreed: bool = False  # the map had the same limit at some point while this one was held
   hold_released: bool = False  # the limit was dropped by the low limit rule (FilterParams.low_hold_distance) just now
 
 
@@ -159,6 +169,8 @@ class SignFilter:
     self._pose = (0., 0., 0.)  # dead-reckoned car position (x, y, heading), for check_at_sign
     self._check: dict | None = None  # accepted sign to check when the car reaches it (check_at_sign)
     self._released_t = 0.  # when the low limit rule last dropped a limit
+    self._end_t = -1e9  # last reading of an accepted end of zone sign (end_window)
+    self._end_limit = 0  # limit held before it
     self._held_read_t = -1e9  # last confident reading of the held limit (max_sweep)
     self.state = SignFilterState()
 
@@ -192,8 +204,14 @@ class SignFilter:
     # standstill (a licence plate ahead at a red light) passes the growth check too, so the classifier must reject it.
     new_school = False
     new_hit = False
+    if t - self._end_t < p.end_window and any(d.value == 0 and d.confidence >= p.min_confidence for d in detections):
+      self._end_t = t
     for det in detections:
       if not plausible(det.value, self.is_metric, road or self._current_road):
+        continue
+      if 0 < det.value <= p.min_map_ratio * self._map_limit:
+        continue
+      if det.value and t - self._end_t < p.end_window and det.value in (self._end_limit, self._map_limit):
         continue
       if (p.max_sweep and self.state.speed_limit and det.value != self.state.speed_limit and
           t - self._held_read_t < p.sweep_window and abs(det.box[0] + det.box[2] / 2 - 0.5) * (v_ego or 0.) > p.max_sweep):
@@ -225,6 +243,10 @@ class SignFilter:
       self._check_sign()
     if candidate is not None:
       value, confidence = candidate[:2]
+      if value == 0:
+        if t - self._end_t >= p.end_window:
+          self._end_limit = self.state.speed_limit
+        self._end_t = t
       if p.check_at_sign:
         # the sign being checked, read again: keep checking it against the limit from before it (not against itself)
         if self._check is None or not (value == self._check['value'] == self.state.speed_limit):
@@ -239,7 +261,8 @@ class SignFilter:
       same = value == self.state.speed_limit
       self.state = SignFilterState(speed_limit=value, confidence=confidence,
                                    school_zone=same and self.state.school_zone,
-                                   distance_since_school=self.state.distance_since_school if same else 0.)
+                                   distance_since_school=self.state.distance_since_school if same else 0.,
+                                   map_agreed=same and self.state.map_agreed)
 
     # checked on a new school reading or a newly accepted limit, so the hold distance counts from the last school reading
     limit = self.state.speed_limit
@@ -255,6 +278,8 @@ class SignFilter:
     if self.state.hold_released and t - self._released_t > p.release_flag_time:
       self.state.hold_released = False
     limit, map_limit = self.state.speed_limit, self._map_limit
+    if limit and limit == map_limit:
+      self.state.map_agreed = True
     units = 0 if self.is_metric else 1
     if not (limit and p.low_hold_distance and map_limit >= p.low_hold_min_map[units] and
             limit <= map_limit - p.low_hold_margin[units]):
@@ -263,7 +288,10 @@ class SignFilter:
       self.state.distance_low_hold = 0.
       return
     self.state.distance_low_hold += step
-    if self.state.distance_low_hold > p.low_hold_distance:
+    hold = p.low_hold_distance
+    if self.state.map_agreed and p.low_hold_distance_map_agreed:
+      hold = min(hold, p.low_hold_distance_map_agreed)
+    if self.state.distance_low_hold > hold:
       self.reset()
       self.state.hold_released = True
       self._released_t = t

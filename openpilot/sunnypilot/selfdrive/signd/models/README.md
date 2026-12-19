@@ -110,3 +110,14 @@ ran (detector v9 + classifier v13): on the 2026-12-11..13 highway drives the tim
 not as 40, and more night and dusk signs are read. Left: motion-blurred close-ups of dusk 60s still read as 80 (v13
 does the same; up to 22 s shown where the map also says 80), an "Adopt a Roadway" sign read as 50 (32 s), and a small
 100 BEGINS on the 417 is missed (v13 too).
+
+Classifier v15 (2026-12-19): reads night 100s, and no longer calls a white panel without digits 110 (v14 read 77 of 211
+digit-wiped 110s as 110, v15 none). Trained with synthetic overexposed night signs whose digits are still visible (blank
+ones are reject), crops of the 2026-12-17/18 drives, real and synthetic "ahead" arrow signs as reject, and label fixes: 59
+Mapillary arrow signs were labelled with their value, 10 night 110s had no legible digits. Held out: night 100s on the 417
+21/22 (v14: 1/22), highway signs 47/53 (29/53), arrow and stop signs read as a limit 0/35 (7/35). Replayed over all 168
+drives with detector v11; the longer changes against v14 on 155 drives checked by eye. Gained: 100s on the 417 and 416
+(one for 3 min where the map still said 110), several 40s and 60s. Three filter rules came out of it: min_map_ratio (a
+private 10 beside an 80 road), end_window (the last view of a "40 AREA ENDS" sign, its ENDS tab out of the frame) and
+low_hold_distance_map_agreed. Left: night signs smeared by motion still read as 110, a Highway 33 marker read as 30 (5 s),
+a store sign read as 50, a 60 read too few times to show (v14 shows it), an orange 60 missed (v14 too).
